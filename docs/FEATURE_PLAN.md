@@ -46,9 +46,10 @@ product. Where its stack differs from this file, this file wins. Older notes are
 |---|---|
 | Auth, profile, competitors | Working, with the shared conventions |
 | Models and first migration | All tables exist |
-| Providers | LLM, Serper and Redis tested offline; Firecrawl and `trafilatura` not started |
-| Agent | State, prompts and guards only; no nodes or graph |
-| Reports, alerts, research, schedule | Models and schemas only |
+| Providers | LLM, Serper, Redis, page extraction and Firecrawl tested offline |
+| Agent | The research pipeline runs end to end for real from a command, with checks, retries, cost totals and tracing; no API routes yet |
+| Reports, alerts, schedule | Models and schemas only |
+| Research API and jobs | Not started (spec 004) |
 | Background jobs, admin | Not started |
 | Tests, evals, CI | Tests and smoke test work; CI written but not yet run; no evals |
 
@@ -58,7 +59,7 @@ product. Where its stack differs from this file, this file wins. Older notes are
 2. **Skill:** `fastapi-ai-backend-style` for all code, including prompts, guardrails and LLM work. `fastapi-best-practices` and `fastapi` only for questions the main skill does not cover. LangSmith skills for tracing and evals.
 3. **`implement`:** one slice from `checklist.md` at a time: failing test, code, passing test.
 4. **`verify`:** check acceptance criteria with real test output before committing code; `/code-review` for larger changes.
-5. **Close:** tick the checklist and todo items, and record new decisions in `REFACTOR_TODO.md`.
+5. **Close:** tick the checklist and todo items, record new decisions in `REFACTOR_TODO.md`, and write or update the feature story in `docs/features/`.
 
 ## Milestones (in order)
 
@@ -66,13 +67,13 @@ product. Where its stack differs from this file, this file wins. Older notes are
 |---|---|---|
 | [001](specs/001-stabilise.md) | Stabilise and make deployable | none |
 | [002](specs/002-conventions.md) | Conventions refactor | 001 |
-| 003 | Research pipeline | 002 |
-| 004 | Research jobs | 003 |
-| 005 | Reports and delivery | 004 |
-| 006 | Schedules and alerts | 005 |
-| 007 | Operate | 006 |
+| [003](specs/003-research-pipeline.md) | Research pipeline | 002 |
+| [004](specs/004-research-jobs.md) | Research jobs | 003 |
+| [005](specs/005-reports.md) | Reports and delivery | 004 |
+| [006](specs/006-schedules-alerts.md) | Schedules and alerts | 005 |
+| [007](specs/007-operate.md) | Operate | 006 |
 
-Write specs 003-007 when the milestone before them is nearly done.
+Specs 003-007 are drafts: approve each one before its first slice. Hosting is postponed to 007.
 
 ## Notes for later specs
 

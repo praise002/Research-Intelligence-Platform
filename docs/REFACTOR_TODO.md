@@ -105,3 +105,14 @@ pagination with `meta`, and requirement IDs cited in comments.
 | D13 | Background jobs | QStash replaces Celery |
 | D14 | MVP | No separate MVP; build the full design |
 | D15 | Grading | openevals for LangSmith evals and as the runner for the report evaluator's rubric; the app's own prompts stay as functions |
+| D16 | Embeddings | OpenAI `text-embedding-3-small` for pgvector deduplication and the similar-query cache |
+| D17 | Default evaluator model (2026-11-28) | OpenAI `gpt-6.1-terra`, replacing Gemini: `gemini-2.5-flash` retires on 2026-12-01 and `gemini-3.8-flash` kept returning 503. A different model from the writer, but the same provider |
+| D18 | No usable sources (2026-11-28) | The run fails with `ResearchJobError`; no report is written |
+| D19 | `trigger_source` values (2026-11-28) | `api` to `on_demand`, `schedule` to `scheduled`, `alert` to `alert_scan` |
+| D20 | robots.txt and the backup (2026-11-28) | Protego parses robots.txt; 401, 403, 429, 5xx or no answer means closed. Firecrawl calls are counted in Redis and stop at `FIRECRAWL_CREDIT_LIMIT` (default 9000 of 10,000) |
+| D21 | Languages in page discovery (2026-11-28) | English first: other-language sitemaps are skipped, other-language pages rank last, and `/en-gb/x` counts as `/x` |
+| D22 | Pages that refuse readers (2026-11-28) | For review and community searches, the search title and excerpt stand in, labelled as an excerpt; nothing is fetched against robots.txt |
+| D23 | Relevance (2026-11-28) | One cheap-model call per round names off-topic sources; credibility stays rule-based (own site 1.0, press and review sites 0.9, others 0.6, video and document sites 0.2) |
+| D24 | Caches (2026-11-28) | Redis for exact repeats of searches and pages; pgvector reuses results of a similar query (0.90 or more) about the same competitor, first round only, for 24 hours |
+| D25 | Quality gate (2026-11-28) | A score under 4.0 or a failed rule check retries; one factual correction per attempt; warnings head the report and never show the score |
+| D26 | Saved pages (2026-11-28) | Research starts from up to 5 of the competitor's saved pages; they are trusted as its own, so the relevance check does not judge them |

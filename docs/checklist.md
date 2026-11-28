@@ -11,7 +11,29 @@ requirements; `REFACTOR_TODO.md` holds item detail and decisions. Each slice car
 |---|---|
 | 001 Stabilise | approved 2026-11-26 |
 | 002 Conventions | approved 2026-11-28 |
-| 003-007 | not written |
+| 003 Research pipeline | approved 2026-11-28 |
+| 004 Research jobs | not approved |
+| 005 Reports and delivery | not approved |
+| 006 Schedules and alerts | not approved |
+| 007 Operate | not approved |
+
+## Feature stories
+
+One readable document per feature area in `docs/features/`, modelled on SupportIQ's. Written after
+the feature is built, for technical and non-technical readers. They explain; specs remain the
+contract. Each document has: a last-updated date and spec links; a table of contents; a story with
+named characters following real situations; what it covers and leaves out; how it works; data model;
+service layer; API reference; security; third-party services; edge cases; known gaps; status.
+
+| Document | Covers | Slice |
+|---|---|---|
+| `README.md` | Index of the documents and their specs | 002.7 |
+| `01-identity.md` | Google sign-in, tokens, profile | 002.7 |
+| `02-competitors.md` | Competitors and page discovery | 002.7, updated by 003.3 |
+| `03-research.md` | Research pipeline and background jobs | 003.9, updated by 004.5 |
+| `04-reports.md` | Reports, email, search, ratings | 005.5 |
+| `05-schedules-alerts.md` | Schedules and alerts | 006.5 |
+| `06-operations.md` | Admin, tracing, evals, privacy, hosting | 007.6 |
 
 ## Spec 001: Stabilise
 
@@ -71,7 +93,7 @@ requirements; `REFACTOR_TODO.md` holds item detail and decisions. Each slice car
   Check yourself: search the project for `celery`, `tavily` and `apify`.
   Commit: `refactor(providers): fix retries and redaction; remove Celery, Tavily and Apify`
 
-- [ ] **001.8 Deployed**
+- **001.8 Deployed** (postponed; done by 007.7)
   Becomes usable: a preview deployment on Vercel with Neon and Upstash.
   Spec ref: AC-STB-12, 13; R-09, R-10, R-44, R-46
   Build: Vercel config, allowed hosts, Neon and Upstash connections, migration step.
@@ -121,13 +143,279 @@ requirements; `REFACTOR_TODO.md` holds item detail and decisions. Each slice car
   Check yourself: make a request and find its ID in the logs.
   Commit: `refactor: consolidate logging, Redis and app setup`
 
-- [ ] **002.6 Tooling and docs**
+- **002.6 Tooling and docs** (built; CI run postponed to 007.5)
   Becomes usable: CI checks every change.
   Spec ref: AC-CNV-6; R-39 to R-43
   Build: ruff config, Makefile, guard settings, `CLAUDE.md`, README, CI.
   Verify (mechanical): CI run passes
   Check yourself: open the CI run.
   Commit: `chore: add CI and project documentation`
+
+- [ ] **002.7 Stories for what is built**
+  Becomes usable: you can read how sign-in, profile and competitors work.
+  Spec ref: specs 001 and 002; format in `Feature stories` above
+  Build: `docs/features/README.md`, `01-identity.md` and `02-competitors.md`.
+  Verify (mechanical): every route, setting, file and link named in the document exists in the code; nothing unbuilt is described as working.
+  Check yourself: read the story and check that it matches what you can do in the app.
+  Commit: `docs: add identity and competitor feature stories`
+
+## Spec 003: Research pipeline
+
+- [x] **003.1 Model calls work**
+  Becomes usable: one real model call succeeds for each role.
+  Spec ref: R-PIP-8, 10; AC-PIP-7
+  Build: fix model parameters, record tokens and cost, validate output and retry malformed output.
+  Verify (mechanical): `venv/bin/pytest tests/unit/providers`
+  Check yourself: run one approved real call and read its logged cost.
+  Commit: `fix(llm): support configured models and record usage`
+
+- [x] **003.2 A report from fake data**
+  Becomes usable: the whole graph runs offline.
+  Spec ref: R-PIP-1, 2, 8; AC-PIP-1
+  Build: state, graph, nodes and prompt functions using fake clients.
+  Verify (mechanical): `venv/bin/pytest tests/unit/agent`
+  Check yourself: run the graph and read the report.
+  Commit: `feat(agent): run the research graph with fake clients`
+
+- [x] **003.3 Useful competitor pages**
+  Becomes usable: a new competitor is saved with its 10 most useful pages.
+  Spec ref: R-PIP-12; AC-PIP-8
+  Build: read all discovered pages, rank them by address (home and pricing, then product and features, then changelog, news and blog, then the rest), leave out careers, contact, login and legal pages, keep 10. Update `docs/features/02-competitors.md`.
+  Verify (mechanical): `venv/bin/pytest tests/integration/competitors`
+  Check yourself: delete a competitor, add it again and check that pricing and product pages are listed.
+  Commit: `feat(competitors): rank discovered pages by usefulness`
+
+- [x] **003.4 Real search and pages**
+  Becomes usable: sources come from the web.
+  Spec ref: R-PIP-3, 5; AC-PIP-2, 3
+  Build: query generation, Serper, `trafilatura`, Firecrawl backup, robots.txt, input guards.
+  Verify (mechanical): `venv/bin/pytest tests/unit`
+  Check yourself: collect sources for one competitor (asks first).
+  Commit: `feat(agent): collect and clean web sources`
+
+- [x] **003.5 Social and opinion sources**
+  Becomes usable: reviews and discussions are included.
+  Spec ref: R-PIP-4; AC-PIP-2
+  Build: review and Reddit search, Hacker News, Bluesky, graceful failure.
+  Verify (mechanical): `venv/bin/pytest tests/unit`
+  Check yourself: see social sources in a run.
+  Commit: `feat(agent): add review and community sources`
+
+- [x] **003.6 Trusted, unique sources**
+  Becomes usable: repeats and weak sources are dropped.
+  Spec ref: R-PIP-6, 7, 13; AC-PIP-4, 5, 9
+  Build: pgvector image and migration, scoring, deduplication, caches, search loop.
+  Verify (mechanical): `venv/bin/pytest tests`
+  Check yourself: run twice and see cached results.
+  Commit: `feat(agent): score, deduplicate and cache sources`
+
+- [x] **003.7 Quality gate**
+  Becomes usable: weak reports are retried or flagged.
+  Spec ref: R-PIP-9, 11; AC-PIP-5, 6
+  Build: factuality check, openevals rubric evaluator, retry loop, output guards.
+  Verify (mechanical): `venv/bin/pytest tests/unit/agent`
+  Check yourself: force a low score and watch the retry.
+  Commit: `feat(agent): evaluate reports and check citations`
+
+- [x] **003.8 One real report**
+  Becomes usable: the pipeline works end to end.
+  Spec ref: AC-PIP-6, 7
+  Build: a command that runs one competitor, with traces.
+  Verify (mechanical): `python -m scripts.research <competitor-id>` (asks first)
+  Check yourself: read the report and its LangSmith trace.
+  Commit: `feat(agent): add end-to-end research command`
+
+- [x] **003.9 Research story**
+  Becomes usable: you can read how a report is researched and checked.
+  Spec ref: spec 003; format in `Feature stories` above
+  Build: `docs/features/03-research.md`.
+  Verify (mechanical): every route, setting, file and link named in the document exists in the code; nothing unbuilt is described as working.
+  Check yourself: read the story and check that it matches what you can do in the app.
+  Commit: `docs: add research pipeline story`
+
+## Spec 004: Research jobs
+
+- [ ] **004.1 Trigger research**
+  Becomes usable: a job can be requested.
+  Spec ref: R-JOB-1, 2, 6; AC-JOB-1, 2
+  Build: research domain, daily limit, job status routes.
+  Verify (mechanical): `venv/bin/pytest tests/integration/research`
+  Check yourself: trigger a job in the docs page.
+  Commit: `feat(research): trigger jobs with a daily limit`
+
+- [ ] **004.2 Signed job endpoints**
+  Becomes usable: only the queue can run steps.
+  Spec ref: R-JOB-3; AC-JOB-3
+  Build: QStash client, signature check, development server in Compose.
+  Verify (mechanical): `venv/bin/pytest tests/integration/research`
+  Check yourself: call a job endpoint without a signature.
+  Commit: `feat(jobs): add signed queue endpoints`
+
+- [ ] **004.3 Pipeline in steps**
+  Becomes usable: research runs in the background.
+  Spec ref: R-JOB-4, 5; AC-JOB-4, 5, 7
+  Build: state table, one endpoint per step, idempotency, failure handling.
+  Verify (mechanical): `venv/bin/pytest tests/integration/research`
+  Check yourself: trigger a job and watch it complete.
+  Commit: `feat(jobs): run research as resumable steps`
+
+- [ ] **004.4 Discovery in the background**
+  Becomes usable: adding a competitor is fast.
+  Spec ref: R-JOB-7; AC-JOB-6
+  Build: move discovery to a job.
+  Verify (mechanical): `venv/bin/pytest tests/integration/competitors`
+  Check yourself: add a competitor and see pages appear.
+  Commit: `refactor(competitors): discover pages in a job`
+
+- [ ] **004.5 Research jobs story**
+  Becomes usable: the research document explains triggering and background steps.
+  Spec ref: spec 004; format in `Feature stories` above
+  Build: extend `docs/features/03-research.md`.
+  Verify (mechanical): every route, setting, file and link named in the document exists in the code; nothing unbuilt is described as working.
+  Check yourself: read the story and check that it matches what you can do in the app.
+  Commit: `docs: describe research jobs`
+
+## Spec 005: Reports and delivery
+
+- [ ] **005.1 Reports are saved and read**
+  Becomes usable: users see their reports.
+  Spec ref: R-REP-1, 4, 6; AC-REP-2, 4, 6
+  Build: reports domain: save, list, read.
+  Verify (mechanical): `venv/bin/pytest tests/integration/reports`
+  Check yourself: open a finished report.
+  Commit: `feat(reports): save, list and read reports`
+
+- [ ] **005.2 Reports arrive by email**
+  Becomes usable: a finished job sends the report.
+  Spec ref: R-REP-2, 3; AC-REP-1, 7
+  Build: template, delivery step with retries.
+  Verify (mechanical): `venv/bin/pytest tests/integration/reports`
+  Check yourself: receive one report email (asks first).
+  Commit: `feat(reports): email finished reports`
+
+- [ ] **005.3 Search history**
+  Becomes usable: old reports can be found.
+  Spec ref: R-REP-4; AC-REP-3
+  Build: full-text search and migration.
+  Verify (mechanical): `venv/bin/pytest tests/integration/reports`
+  Check yourself: search for a price.
+  Commit: `feat(reports): search report history`
+
+- [ ] **005.4 Rate a report**
+  Becomes usable: feedback is collected.
+  Spec ref: R-REP-5; AC-REP-5
+  Build: feedback routes.
+  Verify (mechanical): `venv/bin/pytest tests/integration/reports`
+  Check yourself: rate a report twice.
+  Commit: `feat(reports): add star feedback`
+
+- [ ] **005.5 Reports story**
+  Becomes usable: you can read how reports are delivered, found and rated.
+  Spec ref: spec 005; format in `Feature stories` above
+  Build: `docs/features/04-reports.md`.
+  Verify (mechanical): every route, setting, file and link named in the document exists in the code; nothing unbuilt is described as working.
+  Check yourself: read the story and check that it matches what you can do in the app.
+  Commit: `docs: add reports story`
+
+## Spec 006: Schedules and alerts
+
+- [ ] **006.1 Schedule settings**
+  Becomes usable: users set their cadence.
+  Spec ref: R-SCH-1; AC-SCH-1
+  Build: schedule domain.
+  Verify (mechanical): `venv/bin/pytest tests/integration/schedule`
+  Check yourself: change and pause your schedule.
+  Commit: `feat(schedule): manage research schedules`
+
+- [ ] **006.2 Scheduled runs**
+  Becomes usable: reports arrive without asking.
+  Spec ref: R-SCH-2, 3; AC-SCH-2, 3, 4
+  Build: dispatcher, staggering, run now.
+  Verify (mechanical): `venv/bin/pytest tests`
+  Check yourself: set a time a few minutes ahead.
+  Commit: `feat(schedule): dispatch due research`
+
+- [ ] **006.3 Change detection**
+  Becomes usable: important changes are found.
+  Spec ref: R-SCH-4, 5; AC-SCH-5
+  Build: short scan path, comparison, alert email.
+  Verify (mechanical): `venv/bin/pytest tests`
+  Check yourself: scan after changing a test page.
+  Commit: `feat(alerts): detect and email competitor changes`
+
+- [ ] **006.4 Read alerts**
+  Becomes usable: users see past alerts.
+  Spec ref: R-SCH-6; AC-SCH-6
+  Build: alert routes.
+  Verify (mechanical): `venv/bin/pytest tests/integration/alerts`
+  Check yourself: open an alert.
+  Commit: `feat(alerts): list and read alerts`
+
+- [ ] **006.5 Schedules and alerts story**
+  Becomes usable: you can read how scheduled research and alerts work.
+  Spec ref: spec 006; format in `Feature stories` above
+  Build: `docs/features/05-schedules-alerts.md`.
+  Verify (mechanical): every route, setting, file and link named in the document exists in the code; nothing unbuilt is described as working.
+  Check yourself: read the story and check that it matches what you can do in the app.
+  Commit: `docs: add schedules and alerts story`
+
+## Spec 007: Operate
+
+- [ ] **007.1 Admin job logs**
+  Becomes usable: admins see what ran.
+  Spec ref: R-OPS-1; AC-OPS-1
+  Build: admin domain with filters.
+  Verify (mechanical): `venv/bin/pytest tests/integration/admin`
+  Check yourself: filter failed jobs.
+  Commit: `feat(admin): view job logs`
+
+- [ ] **007.2 Tracing and cost**
+  Becomes usable: a job can be followed and costed.
+  Spec ref: R-OPS-2, 5, 8; AC-OPS-2, 4
+  Build: correlation IDs, budget alert, failure handling.
+  Verify (mechanical): `venv/bin/pytest tests`
+  Check yourself: find one job by its ID.
+  Commit: `feat(ops): add correlation, cost alerts and failure handling`
+
+- [ ] **007.3 Evaluations**
+  Becomes usable: report quality is measured.
+  Spec ref: R-OPS-3, 4; AC-OPS-3; findings E-1 to E-16 in spec 007
+  Build: golden dataset, LangSmith and openevals runs, review list.
+  Verify (mechanical): evaluation command (asks first)
+  Check yourself: read the scores in LangSmith.
+  Commit: `feat(evals): evaluate reports with LangSmith`
+
+- [ ] **007.4 Retention and data rights**
+  Becomes usable: data is expired, exported and deleted.
+  Spec ref: R-OPS-6, 7; AC-OPS-5, 6
+  Build: cleanup job, export, account deletion.
+  Verify (mechanical): `venv/bin/pytest tests`
+  Check yourself: export your data.
+  Commit: `feat(privacy): add retention, export and deletion`
+
+- [ ] **007.5 Ready to host**
+  Becomes usable: CI passes and the install is small enough.
+  Spec ref: R-OPS-9; AC-OPS-7
+  Build: trim packages, run CI on GitHub, fix remaining minor findings.
+  Verify (mechanical): CI run passes
+  Check yourself: open the CI run.
+  Commit: `chore: prepare for hosting`
+
+- [ ] **007.6 Operations story**
+  Becomes usable: you can read how the platform is run and observed.
+  Spec ref: spec 007; format in `Feature stories` above
+  Build: `docs/features/06-operations.md`.
+  Verify (mechanical): every route, setting, file and link named in the document exists in the code; nothing unbuilt is described as working.
+  Check yourself: read the story and check that it matches what you can do in the app.
+  Commit: `docs: add operations story`
+
+- [ ] **007.7 Hosted**
+  Becomes usable: the app runs on Vercel.
+  Spec ref: R-OPS-9; AC-OPS-7
+  Build: only when you decide to host: accounts, variables, migrations.
+  Verify (mechanical): `BASE_URL=<url> python scripts/smoke.py`
+  Check yourself: open `<url>/health`.
+  Commit: `build: deploy`
 
 ## Revisions
 
@@ -139,3 +427,29 @@ requirements; `REFACTOR_TODO.md` holds item detail and decisions. Each slice car
 - 001.8 stays open until a Vercel preview with Neon and Upstash passes the smoke test; 002.6 until CI has run on GitHub.
 - The unused hackathon skills were moved to `rough/skills-clinic-backup/` (R-42).
 - Local development: Redis is `redis_reve_dev` on port 6385 (6380 is used by another project); the dev image is based on Debian bookworm.
+- Hosting is postponed. 001.8 and 002.6 stay open and are closed by 007.5 and 007.7.
+- 003.1: tokens and cost are logged per call, not yet stored; LangSmith traces (the rest of R-PIP-10) come with 003.8.
+- 003.1: the default evaluator is now OpenAI `gpt-6.1-terra` (D17).
+- 003.3 added after a real competitor was saved with careers and contact pages while product pages were cut off.
+- 003.2: the graph is linear. The search loop (003.6), the retry loop, warnings, output checks and correction (003.7) are not in it yet.
+- 003.2: the sources list is written by code, not by the model; the YAML prompts are replaced by functions in `agent/prompts/`.
+- 003.2: a failing search or extractor stopped the run until 003.4; social sources are 003.5 (AC-PIP-2).
+- 003.4 (2026-11-28): built before 003.3. The checklist was renumbered during the session and the implementer worked from the earlier numbering.
+- 003.4: Protego (robots.txt) was added with the user's approval, with `trafilatura`. Firecrawl is called over HTTP, without its SDK.
+- 003.4: the real run on Notion kept 10 of 25 pages; no page needed Firecrawl, so it is untested against the real API. Several news results were about other companies (query prompt since changed, not re-run; relevance scoring is 003.6).
+- 003.4: search can return `google.com/goto` links, which robots.txt disallows, so those results are lost.
+- 003.4: a failed search or unread page is recorded in `warnings`; showing it in the report is 003.7.
+- Feature story slices added, following SupportIQ's `docs/features/`. A spec is finished when its story is written.
+- 003.3 (2026-11-28): sitemaps filed under other languages are not fetched, and pages in other languages rank after English ones; English regional copies count as one page (D21).
+- 003.3: on a very large site (Notion, about 134s to read every sitemap) the 20s limit allows only part of it. Pricing and product pages were saved, but often their `en-gb` copies.
+- 003.5 (2026-11-28): two searches written in code (review sites, Reddit) run for every competitor, 7 searches in all. Refused opinion pages are represented by the search excerpt (D22).
+- 003.5: Bluesky is searched on `api.bsky.app` without a key; `public.api.bsky.app` refuses searches. Community posts skip the language guess and need only 40 characters.
+- 003.5: names that are ordinary words bring unrelated posts (Notion, Figma); relevance scoring is 003.6.
+- 003.6 (2026-11-28): relevance check added to the slice and spec with the user's approval (R-PIP-13, D23). The first real runs dropped nothing; a clearer prompt dropped 3 of 3 off-topic and kept 5 of 5 on a fixed set (gpt-5.4-nano, no reasoning). Not yet re-run on a full list.
+- 003.6: similar-query threshold lowered from 0.95 to 0.90 after real rewordings scored 0.917 to 0.927 (D24); not re-run since.
+- 003.6: the dev database now runs `pgvector/pgvector:pg17`; a verified dump from before the change is in `rough/db-backups/`.
+- 003.7 (2026-11-28): `openevals` 0.2.2 runs the grading rubric through the app's model client; newer releases would force LangChain upgrades. Not yet tried on the real API (003.8).
+- 003.7: citations without a source and uncollected addresses are removed by code; warnings appear at the top of the report (D25).
+- 003.8 (2026-11-28): saved competitor pages added to research (R-PIP-14, AC-PIP-10, D26) with the user's approval.
+- 003.8: two traced real runs. The first (6.6 cents) lost the relevance and repeat checks to a network outage; the second (6.8 cents, 263s) kept 9 sources, all about the competitor. Both ended with the unsupported-claims warning; worth studying in 007.3.
+- 003.9: story written. The features index (`docs/features/README.md`) and the competitors update named in 003.3 remain with 002.7.
