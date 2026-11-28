@@ -10,6 +10,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.auth.dependencies import get_current_user
 from src.auth.models import User
+from src.competitors.dependencies import get_site_discovery
 from src.competitors.models import Competitor
 from src.competitors.repository import (
     CompetitorRepository,
@@ -17,6 +18,8 @@ from src.competitors.repository import (
 )
 from src.config import settings
 from src.db.database import get_session
+from tests.integration.competitors.conftest import make_discovery
+from tests.integration.competitors.test_discovery import sitemap_site
 
 URL = "/api/v1/competitors"
 
@@ -224,3 +227,20 @@ async def test_get_competitor_of_another_user_returns_404(
 
     assert response.status_code == 404
     assert response.json()["err_code"] == "not_found"
+
+
+async def test_add_competitor_saves_its_most_useful_pages(app, auth_client):
+    filler = [f"/customers/story-{n}" for n in range(30)]
+    site = sitemap_site(["/careers", *filler, "/features", "/pricing"])
+    app.dependency_overrides[get_site_discovery] = lambda: make_discovery(site)
+
+    response = await auth_client.post(
+        URL, json={"name": "Grey", "main_url": "https://grey.com"}
+    )
+
+    assert response.status_code == 201
+    urls = [source["url"] for source in response.json()["data"]["sources"]]
+    assert len(urls) == 10
+    assert "https://grey.com/pricing" in urls
+    assert "https://grey.com/features" in urls
+    assert "https://grey.com/careers" not in urls

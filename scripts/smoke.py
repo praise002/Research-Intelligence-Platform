@@ -17,6 +17,7 @@ BASE_URL = os.environ.get("BASE_URL", "http://localhost:8000")
 TOKEN = os.environ.get("SMOKE_TOKEN")
 SITE = os.environ.get("SMOKE_SITE", "https://example.com")
 COMPETITORS = "/api/v1/competitors"
+UNWANTED = {"careers", "jobs", "contact", "login", "legal", "privacy", "terms"}
 
 failures = 0
 
@@ -62,6 +63,12 @@ def main() -> int:
             return 1
         for source in sources:
             print(f"        page: {source['url']}")
+        unwanted = [
+            source["url"]
+            for source in sources
+            if UNWANTED.intersection(httpx.URL(source["url"]).path.split("/"))
+        ]
+        check("no careers, contact, login or legal pages", created, 201, not unwanted)
         url = f"{COMPETITORS}/{created.json()['data']['id']}"
 
         read = client.get(url)
