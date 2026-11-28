@@ -1,6 +1,6 @@
 # Spec 001: Stabilise
 
-**Status:** Approved 2026-11-26. Task 1 done; task 2 done except the commit (R-00).
+**Status:** Approved. Built; the Vercel deployment criterion is open.
 **Todo items:** R-00 to R-24, R-44 to R-47
 
 ## Goal

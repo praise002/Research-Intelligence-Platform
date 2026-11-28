@@ -44,13 +44,13 @@ product. Where its stack differs from this file, this file wins. Older notes are
 
 | Area | State |
 |---|---|
-| Auth, profile, competitors | Written; competitor detail, create and update are broken (R-01) |
+| Auth, profile, competitors | Working, with the shared conventions |
 | Models and first migration | All tables exist |
-| Providers | LLM, Serper and Redis written without tests; Firecrawl not started; Tavily and Apify to be removed |
+| Providers | LLM, Serper and Redis tested offline; Firecrawl and `trafilatura` not started |
 | Agent | State, prompts and guards only; no nodes or graph |
 | Reports, alerts, research, schedule | Models and schemas only |
 | Background jobs, admin | Not started |
-| Tests, evals, CI | Test harness works (spec 001, task 1); no evals or CI |
+| Tests, evals, CI | Tests and smoke test work; CI written but not yet run; no evals |
 
 ## Workflow per feature
 

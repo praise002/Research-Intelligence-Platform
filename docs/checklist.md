@@ -10,7 +10,7 @@ requirements; `REFACTOR_TODO.md` holds item detail and decisions. Each slice car
 | Spec | Approval |
 |---|---|
 | 001 Stabilise | approved 2026-11-26 |
-| 002 Conventions | not approved |
+| 002 Conventions | approved 2026-11-28 |
 | 003-007 | not written |
 
 ## Spec 001: Stabilise
@@ -31,7 +31,7 @@ requirements; `REFACTOR_TODO.md` holds item detail and decisions. Each slice car
   Check yourself: `venv/bin/python -c "import src.schedule.schemas, src.utils.cache"`
   Commit: `fix: repair schedule schemas, cache import and prompts; remove model router`
 
-- [ ] **001.3 Competitors work and are safe**
+- [x] **001.3 Competitors work and are safe**
   Becomes usable: add, view and update a competitor.
   Spec ref: AC-STB-3, 4, 5, 9; R-01, R-12, R-17, R-18, R-19
   Build: return sources, unique name per user, reject null updates, block private addresses, time-limit discovery.
@@ -39,7 +39,7 @@ requirements; `REFACTOR_TODO.md` holds item detail and decisions. Each slice car
   Check yourself: add a competitor in `/api/v1/docs` and see its pages listed.
   Commit: `fix(competitors): return sources, prevent duplicates and block private addresses`
 
-- [ ] **001.4 Times store correctly**
+- [x] **001.4 Times store correctly**
   Becomes usable: job and delivery times can be saved with a time zone.
   Spec ref: R-20
   Build: migration to `timestamptz`; may share the 001.3 migration.
@@ -47,7 +47,7 @@ requirements; `REFACTOR_TODO.md` holds item detail and decisions. Each slice car
   Check yourself: the columns show a time zone type in the database.
   Commit: `fix(db): store timestamps with time zone`
 
-- [ ] **001.5 Sign-in is reliable**
+- [x] **001.5 Sign-in is reliable**
   Becomes usable: Google sign-up for any name; refresh and logout behave.
   Spec ref: AC-STB-6, 8; R-03, R-06, R-13 to R-16
   Build: mail call, name rules, refresh checks, token lifetimes, callback tokens, session secret.
@@ -55,7 +55,7 @@ requirements; `REFACTOR_TODO.md` holds item detail and decisions. Each slice car
   Check yourself: sign in with Google locally.
   Commit: `fix(auth): repair sign-up, email and token refresh`
 
-- [ ] **001.6 No open admin page**
+- [x] **001.6 No open admin page**
   Becomes usable: `/admin/` is gone.
   Spec ref: AC-STB-7; R-11
   Build: remove the mount and the dependency.
@@ -63,7 +63,7 @@ requirements; `REFACTOR_TODO.md` holds item detail and decisions. Each slice car
   Check yourself: open `/admin/` and get 404.
   Commit: `fix: remove unauthenticated admin interface`
 
-- [ ] **001.7 Providers and guards behave**
+- [x] **001.7 Providers and guards behave**
   Becomes usable: retries only on temporary errors; pricing text survives redaction; unused services gone.
   Spec ref: AC-STB-10, 11, 14; R-21 to R-24, R-45, R-47
   Build: LLM and Serper retries, model config, PII pattern, remove Celery, Tavily and Apify, move the Firecrawl key.
@@ -81,7 +81,7 @@ requirements; `REFACTOR_TODO.md` holds item detail and decisions. Each slice car
 
 ## Spec 002: Conventions
 
-- [ ] **002.1 One error and response shape**
+- [x] **002.1 One error and response shape**
   Becomes usable: every route answers in the same envelope.
   Spec ref: AC-CNV-3, 4; R-25 to R-27
   Build: base exception, handler factory, envelopes, OpenAPI validation shape.
@@ -89,7 +89,7 @@ requirements; `REFACTOR_TODO.md` holds item detail and decisions. Each slice car
   Check yourself: compare a success and an error in `/api/v1/docs`.
   Commit: `refactor: unify response and error shapes`
 
-- [ ] **002.2 Competitors is the reference domain**
+- [x] **002.2 Competitors is the reference domain**
   Becomes usable: a pattern to copy for later domains.
   Spec ref: AC-CNV-1, 2, 7; R-28 to R-30, R-33, R-34
   Build: transactions, injection, pagination, route documentation.
@@ -97,7 +97,7 @@ requirements; `REFACTOR_TODO.md` holds item detail and decisions. Each slice car
   Check yourself: list competitors with `limit` and `offset`.
   Commit: `refactor(competitors): apply layering conventions`
 
-- [ ] **002.3 Auth and profile follow it**
+- [x] **002.3 Auth and profile follow it**
   Becomes usable: the same pattern everywhere.
   Spec ref: AC-CNV-1, 2; R-28 to R-30, R-34
   Build: apply 002.2 to auth and profile.
@@ -105,7 +105,7 @@ requirements; `REFACTOR_TODO.md` holds item detail and decisions. Each slice car
   Check yourself: sign in and edit your profile.
   Commit: `refactor(auth, profile): apply layering conventions`
 
-- [ ] **002.4 Models and enums**
+- [x] **002.4 Models and enums**
   Becomes usable: no data change.
   Spec ref: AC-CNV-5; R-31, R-32
   Build: `enums.py` per domain, shared metadata.
@@ -113,7 +113,7 @@ requirements; `REFACTOR_TODO.md` holds item detail and decisions. Each slice car
   Check yourself: review the generated diff.
   Commit: `refactor(models): move enums and share metadata`
 
-- [ ] **002.5 Logging and app wiring**
+- [x] **002.5 Logging and app wiring**
   Becomes usable: request IDs in logs.
   Spec ref: R-35 to R-38
   Build: structlog, `main.py` cleanup, rate limits, one Redis client.
@@ -132,3 +132,10 @@ requirements; `REFACTOR_TODO.md` holds item detail and decisions. Each slice car
 ## Revisions
 
 - The `implement` and `verify` skills were rewritten for ARCIP on 2026-11-28 (part of R-42; the other clinic-project skills remain).
+- 001.3: page discovery moved from the service into `competitors/discovery.py`, with safe fetching in `providers/safe_http.py`, so private addresses are checked on every request and tests run offline.
+- 001.3: an existing database with two same-named competitors for one user must be cleaned before the new migration.
+- 001.3: adding a competitor can take about 15 seconds (discovery limit 20s); spec 004 moves it to a background job.
+- 2026-11-28: at the user's request, every remaining refactor item was built in one run instead of one slice at a time, and spec 002 was approved by that request.
+- 001.8 stays open until a Vercel preview with Neon and Upstash passes the smoke test; 002.6 until CI has run on GitHub.
+- The unused hackathon skills were moved to `rough/skills-clinic-backup/` (R-42).
+- Local development: Redis is `redis_reve_dev` on port 6385 (6380 is used by another project); the dev image is based on Debian bookworm.

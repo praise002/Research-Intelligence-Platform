@@ -1,6 +1,6 @@
 # Spec 002: Conventions refactor
 
-**Status:** Draft, awaiting approval
+**Status:** Approved 2026-11-28. Built; the CI criterion is open.
 **Style source:** `fastapi-ai-backend-style`
 **Todo items:** R-25 to R-43
 **Depends on:** spec 001 (its tests are the safety net)
