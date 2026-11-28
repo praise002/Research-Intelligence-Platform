@@ -1,0 +1,179 @@
+# Competitors and page discovery
+
+**Last updated:** 2026-11-28
+**Specs:** [001 Stabilise](../specs/001-stabilise.md) ·
+[002 Conventions](../specs/002-conventions.md) ·
+[003 Research pipeline](../specs/003-research-pipeline.md) (page ranking)
+
+This document explains how a user keeps a list of competitors and how ARCIP picks the pages worth
+watching on each one's website. The specs are the contract; this is the explanation.
+
+## Contents
+
+1. [A story](#a-story)
+2. [What it covers and leaves out](#what-it-covers-and-leaves-out)
+3. [How it works](#how-it-works)
+4. [Data model](#data-model)
+5. [Service layer](#service-layer)
+6. [API reference](#api-reference)
+7. [Security](#security)
+8. [Third-party services](#third-party-services)
+9. [Edge cases](#edge-cases)
+10. [Known gaps](#known-gaps)
+11. [Status](#status)
+
+## A story
+
+Ada keeps losing deals to a rival, call it Brightdesk. Ada adds it by name and web address, typing
+just `brightdesk.example`. ARCIP fills in the `https://`, looks through the site's own list of pages,
+and after a few seconds shows up to ten of them: the home page and pricing first, then product and
+feature pages, then news and blog posts. The careers and privacy pages are not there.
+
+A week later Ada tries to add "Brightdesk" again and is told they are already tracking it. When
+Brightdesk moves to a new address, Ada edits the entry. The saved pages do not change: to discover
+the new site's pages, Ada deletes the competitor and adds it again.
+
+Their colleague Bola uses ARCIP too. Bola cannot see Ada's list, and if Bola guesses the ID of one
+of Ada's competitors, ARCIP answers that there is no such thing.
+
+When Tunde, a developer, runs research on Brightdesk, the saved pages are where it starts.
+
+## What it covers and leaves out
+
+| Covered | Not covered |
+|---|---|
+| Add, list, view, rename, re-address and delete competitors | Sharing competitors between users or teams |
+| Discovering and ranking up to ten pages when a competitor is added | Rediscovering pages later, or editing the page list by hand |
+| Refusing addresses that are not public | Watching pages for changes (spec 006, not built) |
+| Using saved pages in research (see [03-research](03-research.md)) | Running discovery in the background (spec 004, not built) |
+
+## How it works
+
+### Adding a competitor
+
+1. The address is tidied: spaces and a final slash are removed, and `https://` is added if no scheme
+   is given.
+2. It must resolve only to public addresses.
+3. The name must be new for this user.
+4. Pages are discovered, within `DISCOVERY_TIMEOUT_SECONDS` (20) for the whole search.
+5. The competitor and its pages are saved together.
+
+### Discovery
+
+Three steps are tried in order. Each runs only if the one before found nothing usable
+([discovery.py](../../src/competitors/discovery.py)).
+
+| Step | Source |
+|---|---|
+| 1 | The site's sitemaps, found through `robots.txt` and common locations |
+| 2 | The site's `llms.txt`, taking lines that are web addresses |
+| 3 | Four guessed paths: `/pricing`, `/features`, `/blog`, `/about` |
+
+### Choosing the ten pages
+
+Every page found in a step is ranked by its address ([pipes.py](../../src/competitors/pipes.py)),
+using word lists in [constants.py](../../src/competitors/constants.py). No model is involved.
+
+| Order | Pages |
+|---|---|
+| 1 | Home page and pricing |
+| 2 | Product, features, platform and solutions |
+| 3 | Changelog, releases, news, press and blog |
+| 4 | Everything else |
+
+- Careers, jobs, contact, login, sign-up and legal pages are left out.
+- Within a group, shallow pages come before deep ones.
+- English comes first: sitemaps filed under another language are not read, and pages in other
+  languages rank after all English ones.
+- An English regional copy such as `/en-gb/pricing` counts as the same page as `/pricing`, and the
+  plain one is preferred.
+- Repeats that differ only by a final slash or `#` part count once.
+
+## Data model
+
+Defined in [models.py](../../src/competitors/models.py).
+
+| Table | Fields |
+|---|---|
+| `Competitor` | `id`, `user_id`, `name` (up to 50 characters), `main_url`, `created_at`. A user cannot have two with the same name |
+| `CompetitorSource` | `id`, `competitor_id`, `url`, `source_type`, `last_scraped_at`, `created_at` |
+
+`source_type` can be `website`, `social`, `news` or `review`; discovery records `website`.
+`last_scraped_at` is not filled in yet. Deleting a competitor deletes its pages and other records
+that depend on it.
+
+## Service layer
+
+| Part | Role |
+|---|---|
+| [CompetitorService](../../src/competitors/service.py) | The rules: ownership, unique names, safe addresses, saving |
+| [CompetitorRepository and CompetitorSourceRepository](../../src/competitors/repository.py) | Database access |
+| [SiteDiscovery](../../src/competitors/discovery.py) | Finds pages |
+| [dependencies.py](../../src/competitors/dependencies.py) | Loads a competitor only for its owner |
+
+## API reference
+
+All routes need an access token (see [01-identity](01-identity.md)), sent as
+`Authorization: Bearer <token>`.
+
+| Method and path | Body or query | Returns |
+|---|---|---|
+| `GET /api/v1/competitors` | `limit` (1 to 100, default 20), `offset` | A page of competitors, oldest first, with `meta` giving `total`, `limit` and `offset` |
+| `POST /api/v1/competitors` | `name`, `main_url` | 201 with the competitor and its pages in `sources` |
+| `GET /api/v1/competitors/{competitor_id}` | | The competitor with `sources` |
+| `PATCH /api/v1/competitors/{competitor_id}` | `name` and/or `main_url` | The updated competitor |
+| `DELETE /api/v1/competitors/{competitor_id}` | | 204, no body |
+
+The list does not include pages; view one competitor to see them.
+
+| `err_code` | Status | Meaning |
+|---|---|---|
+| `not_found` | 404 | No such competitor, or it belongs to someone else |
+| `competitor_already_exists` | 409 | This user already has that name |
+| `unsafe_url` | 422 | The address is not a public website, or cannot be resolved |
+| `validation_error` | 422 | A field is missing, blank, null or malformed |
+| `source_discovery_failed` | 500 | No pages at all; not expected, since guessed paths are the last step |
+
+## Security
+
+- Every address given by a user or listed by a site is checked: private, loopback and link-local
+  targets are refused, also after redirects
+  ([safe_http.py](../../src/providers/safe_http.py)).
+- Another user's competitor is reported as not found, so IDs cannot be probed.
+- A unique rule in the database stops two same-named competitors even when two requests arrive
+  together.
+- Discovery is limited in time, in redirects and in the number of pages read.
+
+## Third-party services
+
+None. Discovery contacts only the competitor's own website and the addresses it points to. It costs
+nothing.
+
+## Edge cases
+
+| Situation | What happens |
+|---|---|
+| The site has no sitemap or `llms.txt` | Four guessed pages are saved, whether or not they exist |
+| The site is slow | Pages found before the time limit are kept; with none, the guessed paths |
+| A listed page points to a private address | It is dropped and the next best takes its place |
+| Only excluded pages are listed | The next step is tried |
+| Names differing only in capital letters | Both are accepted |
+
+## Known gaps
+
+- **Large sites.** Twenty seconds reads only part of a very large site. On one real site the plain
+  English pricing page was sometimes missed in favour of its British copy.
+- **`llms.txt` links** written in the usual Markdown form are not read, only bare addresses. The file
+  also has no size limit.
+- **`robots.txt`** is used here to find sitemaps; its rules are applied later, when research reads
+  pages, not when they are saved.
+- **Guessed pages are not checked,** so a saved page may not exist.
+- **Changing the address** keeps the old pages.
+- **Waiting time.** Adding a competitor can take up to about 20 seconds until spec 004 moves discovery
+  to the background.
+- Ranking relies on English words in addresses.
+
+## Status
+
+Built and tested, and checked against the local app. Not deployed. Competitors saved before page
+ranking was added keep their old pages until deleted and added again.

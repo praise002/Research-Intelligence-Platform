@@ -151,7 +151,7 @@ service layer; API reference; security; third-party services; edge cases; known 
   Check yourself: open the CI run.
   Commit: `chore: add CI and project documentation`
 
-- [ ] **002.7 Stories for what is built**
+- [x] **002.7 Stories for what is built**
   Becomes usable: you can read how sign-in, profile and competitors work.
   Spec ref: specs 001 and 002; format in `Feature stories` above
   Build: `docs/features/README.md`, `01-identity.md` and `02-competitors.md`.
@@ -453,3 +453,4 @@ service layer; API reference; security; third-party services; edge cases; known 
 - 003.8 (2026-11-28): saved competitor pages added to research (R-PIP-14, AC-PIP-10, D26) with the user's approval.
 - 003.8: two traced real runs. The first (6.6 cents) lost the relevance and repeat checks to a network outage; the second (6.8 cents, 263s) kept 9 sources, all about the competitor. Both ended with the unsupported-claims warning; worth studying in 007.3.
 - 003.9: story written. The features index (`docs/features/README.md`) and the competitors update named in 003.3 remain with 002.7.
+- 002.7 (2026-11-28): index, identity and competitor stories written, including the page ranking named in 003.3. Writing them showed that `llms.txt` links in Markdown form are not read (not fixed).
