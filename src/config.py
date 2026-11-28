@@ -77,19 +77,59 @@ class Settings(BaseSettings):
 
     SYNTHESIS_PROVIDER: LLMProvider = "openai"
     SYNTHESIS_MODEL: str = "gpt-5.4-mini"  # merges sources, writes the report
-    EVALUATOR_PROVIDER: LLMProvider = "gemini"
-    EVALUATOR_MODEL: str = "gemini-2.5-flash"  # grades it, with another provider
+    EVALUATOR_PROVIDER: LLMProvider = "openai"
+    EVALUATOR_MODEL: str = "gpt-6.1-terra"  # grades it, with another model
     QUERY_GENERATOR_PROVIDER: LLMProvider = "openai"
     QUERY_GENERATOR_MODEL: str = "gpt-5.4-nano"  # queries and summaries
     FALLBACK_PROVIDER: LLMProvider = "openai"
     FALLBACK_MODEL: str = "gpt-4o-mini"
 
-    TEMPERATURE: float = 0.3  # lower is more consistent
+    # Sent only to reasoning models (GPT-5 and 6, o-series, Gemini 3), which reject or
+    # should not be given a temperature. Gemini 3 does not accept "none".
+    SYNTHESIS_REASONING_EFFORT: str = "low"
+    EVALUATOR_REASONING_EFFORT: str = "low"
+    QUERY_GENERATOR_REASONING_EFFORT: str = "none"
+    FALLBACK_REASONING_EFFORT: str = "low"
+
+    TEMPERATURE: float = 0.3  # other models only; lower is more consistent
+    # Output limits. On reasoning models they include the reasoning tokens.
     MAX_TOKENS: int = 4096  # synthesis output
     MAX_TOKENS_SUMMARY: int = 512  # one source summary
+    MAX_TOKENS_QUERIES: int = 1024
+    MAX_TOKENS_EVALUATION: int = 2048
+
+    # USD per 1M (input, output) tokens, standard tier, checked 2026-11-28.
+    # Cached-input discounts are ignored. gemini-3.8-flash doubles on 2027-01-01.
+    # gpt-6.1-terra costs more above 272K input tokens, far beyond a report.
+    LLM_PRICES: dict[str, tuple[float, float]] = {
+        "gpt-5.4-mini": (0.75, 4.50),
+        "gpt-5.4-nano": (0.20, 1.25),
+        "gpt-4o-mini": (0.15, 0.60),
+        "gpt-6.1-terra": (1.00, 5.00),
+        "text-embedding-3-small": (0.02, 0.0),
+        "gemini-3.8-flash": (0.75, 3.75),
+        "gemini-3.5-flash-lite": (0.30, 2.50),
+    }
+
+    # ── Embeddings (OpenAI)
+    EMBEDDING_MODEL: str = "text-embedding-3-small"  # 1536 dimensions
+    EMBEDDING_MAX_CHARS: int = 8000  # within the model's input limit
 
     # ── Search
     SERPER_API_KEY: str
+
+    # ── Page extraction
+    FIRECRAWL_API_KEY: str = ""  # without it there is no backup
+    FIRECRAWL_CREDIT_LIMIT: int = 9000  # of 10,000 one-time credits
+    FIRECRAWL_TIMEOUT: int = 60
+    CRAWLER_USER_AGENT: str = "ResearchBot/1.0"  # also matched against robots.txt
+    PAGE_TIMEOUT_SECONDS: float = 20  # one page, including its redirects
+    PAGE_CONCURRENCY: int = 8
+    MAX_PAGE_BYTES: int = 3_000_000
+
+    # ── Community sources (Hacker News, Bluesky; no keys)
+    COMMUNITY_RESULTS: int = 3  # posts kept from each
+    COMMUNITY_TIMEOUT: int = 15
 
     # ── Email
     RESEND_API_KEY: str
@@ -99,6 +139,7 @@ class Settings(BaseSettings):
     LLM_RETRY_COUNT: int = 3
     LLM_RETRY_MIN_WAIT: int = 1
     LLM_RETRY_MAX_WAIT: int = 16
+    LLM_OUTPUT_ATTEMPTS: int = Field(default=2, ge=1)  # empty or malformed output
     SERPER_RETRY_COUNT: int = 2
     SERPER_RETRY_MIN_WAIT: int = 1
     SERPER_RETRY_MAX_WAIT: int = 8
@@ -113,6 +154,7 @@ class Settings(BaseSettings):
     MAX_EVAL_RETRIES: int = 2
     MIN_SOURCE_COUNT: int = 5  # below this, warn in the report
     TARGET_SOURCE_COUNT: int = 15
+    SAVED_PAGE_LIMIT: int = 5  # the competitor's own pages among them
     QUALITY_SCORE_THRESHOLD: float = 4.0
     MIN_REPORT_WORDS: int = 500
     SOURCE_DEDUP_THRESHOLD: float = 0.92
@@ -122,6 +164,7 @@ class Settings(BaseSettings):
     NEWS_CACHE_TTL: int = 86_400
     WEBSITE_CACHE_TTL: int = 604_800
     SEMANTIC_CACHE_TTL: int = 86_400
+    SEMANTIC_CACHE_THRESHOLD: float = 0.90  # how alike two queries must be
 
     # ── Rate limits
     ON_DEMAND_JOBS_PER_DAY: int = 10

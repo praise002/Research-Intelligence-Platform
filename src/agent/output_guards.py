@@ -1,17 +1,9 @@
 """
-Output guardrails — fast rule-based checks on the generated report
-BEFORE it is delivered to the user. No LLM needed here — just string
-checks. These run after the evaluator scores the report.
+Rule-based checks on the formatted report (R-PIP-11). No model is involved.
 
-Two different outcomes:
-  - FAIL  → report is blocked, synthesiser retries (up to max loops)
-  - WARN  → report is delivered but with a visible warning to the user
-
-Four checks:
-  check_minimum_length    → FAIL if under 500 words
-  check_source_citations  → FAIL if zero citations found
-  check_required_sections → FAIL if SWOT, trends, or summary missing
-  check_source_count      → WARN if fewer than 5 sources used
+A failed check sends the report back for another attempt; once the attempts run
+out it is delivered with the failure shown as a warning. Too few sources is
+only ever a warning.
 """
 
 import re
@@ -30,6 +22,8 @@ REQUIRED_SECTIONS = [
     "sources",
 ]
 
+_SOURCES_HEADING = re.compile(r"^#{1,6}[ \t]*Sources\b", re.IGNORECASE | re.MULTILINE)
+
 # Citation pattern — matches [1], [2], [12] etc. inline in the report
 
 _CITATION_REGEX = re.compile(r"\[\d+\]")
@@ -38,27 +32,27 @@ _CITATION_REGEX = re.compile(r"\[\d+\]")
 # Individual guard functions — each returns (passed: bool, message: str)
 
 
+def _body(report: str) -> str:
+    """The report without its list of sources."""
+    return _SOURCES_HEADING.split(report)[0]
+
+
 def check_minimum_length(report: str) -> tuple[bool, str]:
-    """
-    Counts words in the report. Under 500 words means the synthesiser
-    produced an incomplete output — trigger a retry.
-    """
-    word_count = len(report.split())
+    """A very short report means the writing step left things out."""
+    word_count = len(_body(report).split())
     if word_count < settings.MIN_REPORT_WORDS:
-        msg = f"Report too short: {word_count} words (minimum {settings.MIN_REPORT_WORDS})"
+        msg = (
+            f"Report too short: {word_count} words "
+            f"(minimum {settings.MIN_REPORT_WORDS})"
+        )
         log.warning("guardrail.output.too_short", word_count=word_count)
         return False, msg
     return True, ""
 
 
 def check_source_citations(report: str) -> tuple[bool, str]:
-    """
-    Checks for at least one inline citation ([1], [2], etc.).
-    Zero citations means the report is making ungrounded claims —
-    every competitive intelligence claim must trace back to a source.
-    """
-    citations = _CITATION_REGEX.findall(report)
-    if not citations:
+    """Every competitive claim must trace back to a source."""
+    if not _CITATION_REGEX.search(_body(report)):
         msg = "Report contains no source citations"
         log.warning("guardrail.output.no_citations")
         return False, msg
@@ -66,12 +60,11 @@ def check_source_citations(report: str) -> tuple[bool, str]:
 
 
 def check_required_sections(report: str) -> tuple[bool, str]:
-    """
-    Verifies all required sections exist in the report.
-    Checks case-insensitively so "## SWOT Analysis" and "## Swot" both pass.
-    """
-    report_lower = report.lower()
-    missing = [section for section in REQUIRED_SECTIONS if section not in report_lower]
+    """Each section needs its own heading; "## Swot analysis" counts."""
+    headings = " ".join(
+        line for line in report.lower().splitlines() if line.startswith("#")
+    )
+    missing = [section for section in REQUIRED_SECTIONS if section not in headings]
     if missing:
         msg = f"Report missing required sections: {', '.join(missing)}"
         log.warning("guardrail.output.missing_sections", missing=missing)
@@ -101,56 +94,17 @@ def check_source_count(source_count: int) -> tuple[bool, str]:
 
 
 def run_all_output_guards(
-    report: str,
-    source_count: int,
-) -> tuple[bool, list[str]]:
+    report: str, source_count: int
+) -> tuple[list[str], list[str]]:
     """
-    Runs all four output guards and returns:
-      passed   → True if all FAIL-type checks passed (length, citations, sections)
-                 False if any FAIL-type check failed → synthesiser should retry
-      warnings → list of warning strings to append to the delivered report
-                 (low source count warning lives here, not in passed)
-
-    USAGE (in report_formatter node):
-        passed, warnings = run_all_output_guards(
-            report=state["synthesis_output"],
-            source_count=len(state["validated_sources"]),
-        )
-        if not passed and state["eval_retry_count"] < settings.MAX_EVAL_RETRIES:
-            # trigger retry — routes back to synthesiser, which then
-            # re-runs report_formatter and evaluator again automatically.
-        elif not passed:
-            # max eval retries reached — deliver with warnings anyway
+    (failures, warnings). A failure is worth another attempt at the report; a
+    warning is not.
     """
-    warnings: list[str] = []
-    failures: list[str] = []
-
-    # FAIL-type checks — block delivery if any fail
-    for check_fn in [
-        check_minimum_length,
-        check_source_citations,
-        check_required_sections,
-    ]:
-        passed, message = check_fn(report)
-        if not passed:
-            failures.append(message)
-
-    # WARN-type check — never blocks delivery
+    checks = (check_minimum_length, check_source_citations, check_required_sections)
+    failures = [
+        msg for passed, msg in (check(report) for check in checks) if not passed
+    ]
     count_ok, count_message = check_source_count(source_count)
-    if not count_ok:
-        warnings.append(count_message)
-
-    if failures:
-        log.warning(
-            "guardrail.output.failed",
-            failures=failures,
-            warning_count=len(warnings),
-        )
-        return False, warnings
-
-    log.info(
-        "guardrail.output.passed",
-        source_count=source_count,
-        warning_count=len(warnings),
-    )
-    return True, warnings
+    warnings = [] if count_ok else [count_message]
+    log.info("guardrail.output.checked", failures=failures, warning_count=len(warnings))
+    return failures, warnings

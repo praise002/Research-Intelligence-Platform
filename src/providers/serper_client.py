@@ -55,7 +55,11 @@ class SerperClient:
         return response.json()
 
     async def search(
-        self, query: str, max_results: int = 5, date_range: str | None = "month"
+        self,
+        query: str,
+        max_results: int = 5,
+        date_range: str | None = "month",
+        scope: str | None = None,  # used by the cache in front of this client
     ) -> list[dict]:
         """
         Return {url, title, snippet} dicts. `date_range` is one of
@@ -72,18 +76,22 @@ class SerperClient:
 
         try:
             data = await self._post("/search", payload)
-        except httpx.HTTPError as exc:
+            return [
+                {
+                    "url": item.get("link", ""),
+                    "title": item.get("title", ""),
+                    "snippet": item.get("snippet", ""),
+                }
+                for item in data.get("organic", [])[:max_results]
+            ]
+        except (
+            httpx.HTTPError,
+            ValueError,  # not JSON
+            TypeError,
+            AttributeError,  # not the expected shape
+        ) as exc:
             log.error("serper.search.failed", error=str(exc))
             raise ServiceError("Search is unavailable") from exc
-
-        return [
-            {
-                "url": item.get("link", ""),
-                "title": item.get("title", ""),
-                "snippet": item.get("snippet", ""),
-            }
-            for item in data.get("organic", [])[:max_results]
-        ]
 
     async def close(self) -> None:
         await self.client.aclose()

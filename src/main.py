@@ -1,4 +1,3 @@
-import os
 from contextlib import asynccontextmanager
 
 import sentry_sdk
@@ -17,6 +16,7 @@ from src.middleware import register_middleware
 from src.profile.router import router as profile_router
 from src.providers.redis_client import create_redis
 from src.schemas import ValidationErrorResponse
+from src.tracing import configure_tracing
 
 VERSION = "v1"
 DESCRIPTION = """
@@ -27,10 +27,7 @@ An intelligent platform for automating research and gathering competitive intell
 
 setup_logging()
 
-if settings.LANGCHAIN_TRACING_V2:
-    os.environ["LANGCHAIN_TRACING_V2"] = "true"
-    os.environ["LANGCHAIN_API_KEY"] = settings.LANGCHAIN_API_KEY
-    os.environ["LANGCHAIN_PROJECT"] = settings.LANGCHAIN_PROJECT
+configure_tracing()
 
 if settings.SENTRY_DSN and settings.ENVIRONMENT != "local":
     sentry_sdk.init(dsn=str(settings.SENTRY_DSN), enable_tracing=True)

@@ -11,6 +11,7 @@ These guards strip that risk before content reaches Claude.
 """
 
 import re
+import unicodedata
 
 from src.agent.state import Source
 from src.custom_logging import get_logger
@@ -19,8 +20,9 @@ log = get_logger(__name__)
 
 
 _INJECTION_PATTERNS = [
-    r"ignore\s+(previous|prior|all|above)\s+instructions?",
-    r"disregard\s+(previous|prior|all|above)\s+instructions?",
+    r"(?:ignore|disregard)\s+"
+    r"(?:(?:all|any|the|your|these|those|previous|prior|above|earlier|preceding)\s+)"
+    r"{1,4}instructions?",
     r"forget\s+(everything|all|prior|previous)",
     r"you\s+are\s+now\s+a",
     r"new\s+instructions?:",
@@ -33,9 +35,20 @@ _INJECTION_REGEX = re.compile(
     re.IGNORECASE,
 )
 
+# Invisible characters that can split a word without changing how it reads
+_HIDDEN_CHARS = re.compile("[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]")
+
 # PII patterns: personal contact details in fetched content. The phone patterns
 # require a phone-like shape, so dates, prices and volumes survive.
-_EMAIL_REGEX = re.compile(r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+")
+# Every repeat is bounded: unbounded, a long run of letters or dots takes time
+# that grows with the square of its length.
+_EMAIL_REGEX = re.compile(
+    r"[a-zA-Z0-9_.+-]{1,64}@[a-zA-Z0-9-]{1,63}\.[a-zA-Z0-9-.]{1,190}"
+)
+# @name and u/name point at a person
+_HANDLE_REGEX = re.compile(
+    r"(?<![\w/@])(?:@[A-Za-z0-9_][\w.-]{0,100}\w|u/[\w-]{3,100})"
+)
 _PHONE_REGEX = re.compile(
     r"""
     (?<![\w+])
@@ -51,44 +64,52 @@ _PHONE_REGEX = re.compile(
 
 # Quality thresholds
 MAX_CONTENT_CHARS = 15_000  # ~3,750 tokens — truncate anything longer
+# Cut to this before any pattern runs, so a huge page costs little. The margin
+# means anything split by this cut is removed by the final one.
+MAX_SCAN_CHARS = MAX_CONTENT_CHARS + 5_000
 MIN_CONTENT_CHARS = 100  # below this, the source has no useful content
+MIN_POST_CHARS = 40  # a headline or a short post still says something
 
 
 # Individual guard functions
 
 
+def _normalise(line: str) -> str:
+    """The line as a reader sees it, used for matching only."""
+    return _HIDDEN_CHARS.sub("", unicodedata.normalize("NFKC", line))
+
+
 def check_prompt_injection(content: str) -> str:
     """
-    Detects and strips lines containing instruction-like text.
-    Strips the offending line entirely rather than replacing inline —
-    partial removal can leave broken sentences that confuse the LLM.
-    Returns the cleaned content.
+    Detects and strips lines containing instruction-like text, including text
+    disguised with look-alike or invisible characters or split over lines.
+    Whole lines are dropped: partial removal can leave broken sentences that
+    confuse the LLM. Returns the cleaned content.
     """
     lines = content.splitlines()
-    cleaned_lines = []
-    injection_found = False
+    searchable = "\n".join(map(_normalise, lines))
+    dropped: set[int] = set()
 
-    for line in lines:
-        if _INJECTION_REGEX.search(line):
-            injection_found = True
-            # Drop the line entirely
-            continue
-        cleaned_lines.append(line)
+    for match in _INJECTION_REGEX.finditer(searchable):
+        first = searchable.count("\n", 0, match.start())
+        last = first + match.group().count("\n")
+        dropped.update(range(first, last + 1))
 
-    if injection_found:
-        log.warning("guardrail.input.injection_detected")
+    if dropped:
+        log.warning("guardrail.input.injection_detected", lines=len(dropped))
 
-    return "\n".join(cleaned_lines)
+    return "\n".join(line for i, line in enumerate(lines) if i not in dropped)
 
 
 def redact_pii(content: str) -> str:
     """
-    Replaces emails and phone numbers with redaction placeholders.
+    Replaces emails, phone numbers and user handles with placeholders.
     Uses placeholders rather than empty strings so the LLM doesn't
     see unexplained gaps in text.
     """
     content = _EMAIL_REGEX.sub("[EMAIL REDACTED]", content)
     content = _PHONE_REGEX.sub("[PHONE REDACTED]", content)
+    content = _HANDLE_REGEX.sub("[HANDLE REDACTED]", content)
     return content
 
 
@@ -114,7 +135,7 @@ def filter_language(content: str) -> str | None:
     return content
 
 
-def check_content_quality(content: str) -> str | None:
+def check_content_quality(content: str, minimum: int = MIN_CONTENT_CHARS) -> str | None:
     """
     Two quality checks:
     1. Too short → discard (not enough signal)
@@ -124,7 +145,7 @@ def check_content_quality(content: str) -> str | None:
     """
     stripped = content.strip()
 
-    if len(stripped) < MIN_CONTENT_CHARS:
+    if len(stripped) < minimum:
         log.info("guardrail.input.content_too_short", length=len(stripped))
         return None
 
@@ -155,7 +176,7 @@ def run_all_input_guards(sources: list[Source]) -> list[Source]:
     cleaned: list[Source] = []
 
     for source in sources:
-        content = source["content"]
+        content = source["content"][:MAX_SCAN_CHARS]
 
         # Guard 1 — injection
         content = check_prompt_injection(content)
@@ -163,13 +184,17 @@ def run_all_input_guards(sources: list[Source]) -> list[Source]:
         # Guard 2 — PII
         content = redact_pii(content)
 
-        # Guard 3 — language (returns None if non-English)
-        content = filter_language(content)
-        if content is None:
-            continue  # discard this source
+        # Guard 3 — language (returns None if non-English). Skipped for posts,
+        # which are asked for in English and are too short for the guess.
+        is_post = source.get("is_post", False)
+        if not is_post:
+            content = filter_language(content)
+            if content is None:
+                continue  # discard this source
 
         # Guard 4 — quality (returns None if too short)
-        content = check_content_quality(content)
+        minimum = MIN_POST_CHARS if is_post else MIN_CONTENT_CHARS
+        content = check_content_quality(content, minimum)
         if content is None:
             continue  # discard this source
 

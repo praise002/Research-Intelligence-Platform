@@ -36,3 +36,20 @@ async def test_search_retries_only_transient_errors(
         await client.search("grey pricing")
 
     assert len(calls) == attempts
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        httpx.Response(200, text="<html>busy</html>"),
+        httpx.Response(200, json=["unexpected"]),
+        httpx.Response(200, json={"organic": [None]}),
+        httpx.Response(200, json={"organic": 5}),
+    ],
+    ids=["not-json", "not-an-object", "bad-item", "bad-list"],
+)
+async def test_search_unreadable_reply_raises_service_error(reply):
+    client = SerperClient(httpx.MockTransport(lambda request: reply))
+
+    with pytest.raises(ServiceError):
+        await client.search("acme")

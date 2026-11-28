@@ -2,6 +2,8 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING, Optional
 
+from pgvector.sqlalchemy import Vector
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Column, DateTime, Field, Relationship, func
 
 from src.db.base import SQLModel
@@ -10,6 +12,8 @@ from src.research.enums import JobStatus, JobType
 if TYPE_CHECKING:
     from src.auth.models import User
     from src.competitors.models import Competitor
+
+EMBEDDING_DIMENSIONS = 1536  # text-embedding-3-small; changing it needs a migration
 
 
 class Job(SQLModel, table=True):
@@ -48,5 +52,44 @@ class Job(SQLModel, table=True):
             DateTime(timezone=True),
             server_default=func.now(),
             nullable=False,
+        ),
+    )
+
+
+class SourceEmbedding(SQLModel, table=True):
+    """
+    One source kept by a run, so near-identical ones count once (R-PIP-6).
+    Only needed while the run lasts; old rows are removed by the next runs.
+    """
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    run_id: uuid.UUID = Field(index=True)  # the job id; not every run has a Job
+    url: str
+    embedding: list[float] = Field(
+        sa_column=Column(Vector(EMBEDDING_DIMENSIONS), nullable=False)
+    )
+    created_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(
+            DateTime(timezone=True), server_default=func.now(), nullable=False
+        ),
+    )
+
+
+class QueryCacheEntry(SQLModel, table=True):
+    """Search results kept so a similar query for the same competitor is free."""
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    scope: str = Field(index=True)  # the competitor the query was about
+    params: str  # date range and result count, which must match exactly
+    query: str
+    embedding: list[float] = Field(
+        sa_column=Column(Vector(EMBEDDING_DIMENSIONS), nullable=False)
+    )
+    results: list = Field(sa_column=Column(JSONB, nullable=False))
+    created_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(
+            DateTime(timezone=True), server_default=func.now(), nullable=False
         ),
     )

@@ -80,9 +80,9 @@ yarl==1.24.2
 propcache==0.5.2
 requests==2.34.2
 requests-toolbelt==1.0.0
-urllib3==2.7.0
+urllib3==2.8.0
 certifi==2026.5.20
-charset-normalizer==3.4.7
+charset-normalizer==3.5.3
 idna==3.18
 
 # ── Data Science / ML ─────────────────────────────────────────────────────────
@@ -158,3 +158,14 @@ websockets==15.0.1
 zstandard==0.25.0
 h11==0.16.0
 Jinja2==3.1.6
+
+# ── Page extraction ───────────────────────────────────────────────────────────
+trafilatura==2.4.0
+courlan==1.5.0
+htmldate==1.11.0
+lxml==6.2.0
+dateparser==1.5.1
+Protego==0.7.0
+
+# ── Evaluation ────────────────────────────────────────────────────────────────
+openevals==0.2.2

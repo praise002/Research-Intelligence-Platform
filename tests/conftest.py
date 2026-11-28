@@ -43,6 +43,7 @@ TEST_ENV = {
     "OPENAI_API_KEY": "test",
     "GEMINI_API_KEY": "test",
     "SERPER_API_KEY": "test",
+    "FIRECRAWL_API_KEY": "",
     "RESEND_API_KEY": "test",
     "RESEND_FROM_EMAIL": "reports@example.com",
     "JWT_SECRET": "test-jwt-secret-that-is-at-least-32-bytes-long",
@@ -69,7 +70,7 @@ def pytest_configure(config: pytest.Config) -> None:
         )
     os.environ.update(TEST_ENV)
 
-    postgres = PostgresContainer("postgres:17-alpine", driver="asyncpg")
+    postgres = PostgresContainer("pgvector/pgvector:pg17", driver="asyncpg")
     redis = RedisContainer("redis:7-alpine")
     for container in (postgres, redis):
         container.start()

@@ -9,7 +9,7 @@ from src.alerts.models import Alert
 from src.auth.models import User
 from src.competitors.models import Competitor, CompetitorSource
 from src.reports.models import Feedback, Report
-from src.research.models import Job
+from src.research.models import Job, QueryCacheEntry, SourceEmbedding
 from src.schedule.models import Schedule
 
 __all__ = [
@@ -21,4 +21,6 @@ __all__ = [
     "Feedback",
     "Job",
     "Schedule",
+    "SourceEmbedding",
+    "QueryCacheEntry",
 ]

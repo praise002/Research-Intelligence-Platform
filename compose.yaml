@@ -45,7 +45,7 @@ services:
         max-file: "3"
     
   db:
-    image: postgres:17-alpine
+    image: pgvector/pgvector:pg17
     container_name: postgres_reve_dev
     environment:
       POSTGRES_USER: ${POSTGRES_USER}

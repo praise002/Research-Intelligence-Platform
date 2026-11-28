@@ -12,3 +12,11 @@ class JobStatus(StrEnum):
     running = "running"
     completed = "completed"
     failed = "failed"
+
+
+class TriggerSource(StrEnum):
+    """How a run was started; the agent maps it to a JobType."""
+
+    api = "api"
+    schedule = "schedule"
+    alert = "alert"
