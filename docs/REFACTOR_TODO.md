@@ -102,7 +102,7 @@ pagination with `meta`, and requirement IDs cited in comments.
 | D10 | Search and extraction | Serper for search (the 10,000 Firecrawl credits are treated as one-time), `trafilatura` for pages, Firecrawl as backup |
 | D11 | Social data | Reviews and Reddit through search, Hacker News, Bluesky; no Apify or X |
 | D12 | Deduplication | pgvector, shared with the similar-query cache |
-| D13 | Background jobs | QStash replaces Celery |
+| D13 | Background jobs (revised 2026-11-29) | QStash in production, Celery with Redis in development. Earlier: QStash replaced Celery everywhere |
 | D14 | MVP | No separate MVP; build the full design |
 | D15 | Grading | openevals for LangSmith evals and as the runner for the report evaluator's rubric; the app's own prompts stay as functions |
 | D16 | Embeddings | OpenAI `text-embedding-3-small` for pgvector deduplication and the similar-query cache |
@@ -116,3 +116,8 @@ pagination with `meta`, and requirement IDs cited in comments.
 | D24 | Caches (2026-11-28) | Redis for exact repeats of searches and pages; pgvector reuses results of a similar query (0.90 or more) about the same competitor, first round only, for 24 hours |
 | D25 | Quality gate (2026-11-28) | A score under 4.0 or a failed rule check retries; one factual correction per attempt; warnings head the report and never show the score |
 | D26 | Saved pages (2026-11-28) | Research starts from up to 5 of the competitor's saved pages; they are trusted as its own, so the relevance check does not judge them |
+| D27 | Daily research limit (2026-11-28) | A day is 24 hours from the user's first run, counted in Redis. Only runs for an owned competitor count; if the count cannot be checked, no job is created |
+| D28 | Where a finished report goes before spec 005 (2026-11-28) | The job saves a `Report` row, one per job; reading and email come with 005 |
+| D29 | Discovery state (2026-11-28) | A competitor has `discovery_status`: pending, discovering, ready or failed. If it cannot be queued, the competitor is kept as failed |
+| D30 | Job steps and queue messages (2026-11-29) | Steps are gather (one search round), summarise, write, check and evaluate: 5 to 13 messages a job. A step has 270 seconds |
+| D31 | Repeats and failures (2026-11-29) | A message names a job and step number; a row lock and a 300-second lease allow one run. Attempts are counted in the database, 3 per step, 60 seconds apart; a run without usable sources fails at once. The same rules serve Celery and QStash |

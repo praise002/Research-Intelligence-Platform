@@ -44,6 +44,30 @@ services:
         max-size: "10m"
         max-file: "3"
     
+  # Runs background jobs in development (production uses QStash). It does not
+  # reload on code changes: `docker compose restart worker`.
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    container_name: worker_reve_dev
+    command: celery -A src.tasks.celery_app worker --loglevel=info --concurrency=2
+    volumes:
+      - .:/code
+    env_file:
+      - .env
+    depends_on:
+      api:
+        condition: service_healthy  # the API applies the migrations
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   db:
     image: pgvector/pgvector:pg17
     container_name: postgres_reve_dev

@@ -14,14 +14,24 @@ class ResearchTriggerCreate(BaseModel):
 
 
 class ResearchTriggerResponse(BaseModel):
-    """
-    Immediate acknowledgement returned by POST /research/trigger.
-    The actual report is delivered by email when done.
-    """
+    """The job created by POST /research/trigger."""
 
     job_id: UUID
-    status: str  # always "pending" at creation
-    message: str  # e.g. "Report started. You'll receive an email when it's ready."
+    status: JobStatus
+
+
+class JobStatusRead(BaseModel):
+    """A user's view of their own job."""
+
+    id: UUID
+    competitor_id: UUID
+    job_type: JobType
+    status: JobStatus
+    started_at: datetime | None
+    completed_at: datetime | None
+    created_at: datetime
+
+    model_config = ConfigDict(from_attributes=True)
 
 
 class JobFilterParams(BaseModel):

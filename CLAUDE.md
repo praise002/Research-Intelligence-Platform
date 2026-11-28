@@ -25,6 +25,7 @@ Spec, approval, `implement` one slice, `verify` before committing code. Style: t
 - Errors subclass `ARCIPError`; services never raise `HTTPException`.
 - Another user's resource is 404.
 - Server-side fetches of user or discovered URLs go through `src/providers/safe_http.py`.
+- Background jobs run on Celery in development and QStash in production; only `src/tasks/` imports Celery.
 - structlog only. Settings come from `src.config.settings`. Never print `.env` contents.
 
 ## Commands
@@ -32,7 +33,7 @@ Spec, approval, `implement` one slice, `verify` before committing code. Style: t
 ```bash
 venv/bin/pytest                      # needs Docker
 bash scripts/lint.sh                 # with the venv active
-docker compose up --build            # http://localhost:8020/api/v1/docs
+docker compose up --build            # http://localhost:8020/api/v1/docs, with the Celery worker
 alembic revision --autogenerate -m "..."
 ```
 

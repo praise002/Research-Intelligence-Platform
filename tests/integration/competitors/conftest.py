@@ -1,5 +1,7 @@
 """`src` is imported inside functions: this file can load before the test settings."""
 
+import uuid
+
 import httpx
 import pytest
 
@@ -39,3 +41,34 @@ def offline_discovery(app):
     from src.competitors.dependencies import get_site_discovery
 
     app.dependency_overrides[get_site_discovery] = lambda: make_discovery()
+
+
+@pytest.fixture
+def session_factory(db_connection):
+    """Sessions inside the test's transaction. Use them one at a time."""
+    from sqlmodel.ext.asyncio.session import AsyncSession
+
+    def factory() -> AsyncSession:
+        return AsyncSession(
+            bind=db_connection,
+            expire_on_commit=False,
+            join_transaction_mode="create_savepoint",
+        )
+
+    return factory
+
+
+@pytest.fixture
+def run_discovery(app, job_queue, session_factory):
+    """Does what a worker does with every queued discovery message."""
+    from src.competitors.dependencies import get_site_discovery
+    from src.competitors.service import CompetitorService
+
+    async def run() -> None:
+        discovery = app.dependency_overrides[get_site_discovery]()
+        for _, payload, _ in list(job_queue.messages):
+            await CompetitorService(discovery=discovery).run_discovery(
+                uuid.UUID(payload["competitor_id"]), session_factory
+            )
+
+    return run

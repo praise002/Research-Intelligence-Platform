@@ -33,6 +33,11 @@ class Report(SQLModel, table=True):
     # many-side — no cascade kwarg; cascade lives on Competitor.reports
     competitor: Optional["Competitor"] = Relationship(back_populates="reports")
 
+    # The run that wrote it; one report per job, however often a step is delivered.
+    job_id: uuid.UUID | None = Field(
+        default=None, foreign_key="job.id", unique=True, ondelete="SET NULL"
+    )
+
     content: str  # full report in markdown — SWOT, trends, executive summary
     quality_score: float | None = None
     sources_count: int = Field(default=0)

@@ -94,22 +94,17 @@ class RedisClient:
 
     async def increment(self, key: str, ttl: int) -> int:
         """
-        Atomic increment with TTL — used for the on-demand research
-        rate limiter (10 jobs/user/day, Section 13). First call sets
-        the TTL; subsequent calls within the window just increment.
+        Atomically count one more use of `key`. The first use starts a window of
+        `ttl` seconds, which later uses do not extend.
 
-        USAGE:
-            count = await redis_client.increment(f"rate_limit:{user_id}", ttl=86400)
-            if count > settings.ON_DEMAND_JOBS_PER_DAY:
-                raise RateLimitExceeded()
+        Unlike get and set, a failure is raised: a limit must not fail open.
         """
         try:
-            count = await self.redis.incr(key)  # type: ignore
-            if count == 1:
-                await self.redis.expire(key, ttl)
-            return count
+            async with self.redis.pipeline(transaction=True) as pipe:
+                pipe.set(key, 0, ex=ttl, nx=True)
+                pipe.incr(key)
+                _, count = await pipe.execute()
         except RedisError as exc:
             log.error("redis.increment.failed", key=key, error=str(exc))
-            # Unlike get/set, a rate-limit check failing open is a real risk —
-            # raise here so the caller decides whether to fail open or closed.
             raise ServiceError("Rate limit check unavailable") from exc
+        return count

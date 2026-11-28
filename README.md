@@ -3,7 +3,8 @@
 Tracks your competitors and (in later milestones) researches them and emails reports and alerts.
 See [the feature plan](docs/FEATURE_PLAN.md) for what exists and what is next.
 
-Working today: Google sign-in, profile, and competitors with discovery of their key pages.
+Working today: Google sign-in, profile, competitors with discovery of their key pages, and research
+that runs in the background. Reports are saved but cannot be read through the API yet.
 
 ## Run locally
 
@@ -19,6 +20,10 @@ docker compose up --build
 
 Migrations run when the API container starts.
 
+Background jobs (page discovery and research) run in the `worker` container with Celery. It does not
+reload on code changes: `docker compose restart worker`. **Requesting research there calls the real
+AI and search services and spends credits.**
+
 ### Calling protected routes without a frontend
 
 ```bash
@@ -30,6 +35,8 @@ Paste it into **Authorize** in the docs page. To run the smoke test:
 ```bash
 docker compose exec api sh -c 'SMOKE_TOKEN=$(python -m scripts.smoke_token | tail -1) python scripts/smoke.py'
 ```
+
+Add `SMOKE_RESEARCH=1` to also run one real research job (spends credits).
 
 ### Sign-in flow for a frontend
 
@@ -52,9 +59,11 @@ bash scripts/lint.sh
 2. In Vercel, set the variables from `.env.example`. Use `ENVIRONMENT=production`, Neon's **pooled**
    connection string for `DATABASE_URL`, Upstash's `rediss://` URL for `REDIS_URL`, and add your own
    domain to `ALLOWED_HOSTS`.
-3. Apply migrations: `DATABASE_URL=... sh scripts/migrate.sh`, or add `DATABASE_URL` as a GitHub
+3. Create a QStash token and set `QSTASH_TOKEN`, both signing keys and `JOBS_BASE_URL` (the app's
+   public address). Production runs jobs only through QStash.
+4. Apply migrations: `DATABASE_URL=... sh scripts/migrate.sh`, or add `DATABASE_URL` as a GitHub
    Actions secret so CI does it on pushes to `main`.
-4. Deploy, then check `/health`.
+5. Deploy, then check `/health`.
 
 CI and Vercel's automatic deployment run independently: apply a migration before merging code that
 needs it.

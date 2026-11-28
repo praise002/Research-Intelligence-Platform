@@ -15,6 +15,8 @@ from src.competitors.schemas import (
 )
 from src.competitors.service import CompetitorService
 from src.db.database import get_session
+from src.jobs.dependencies import get_job_queue
+from src.jobs.queue import JobQueue
 from src.schemas import (
     ApiResponse,
     ErrorResponse,
@@ -30,6 +32,7 @@ CurrentUser = Annotated[User, Depends(get_current_user)]
 Session = Annotated[AsyncSession, Depends(get_session)]
 Service = Annotated[CompetitorService, Depends(get_competitor_service)]
 Owned = Annotated[Competitor, Depends(valid_competitor_id)]
+Queue = Annotated[JobQueue, Depends(get_job_queue)]
 
 _auth_errors = {
     401: {"model": ErrorResponse, "description": "Not authenticated or invalid token"}
@@ -71,7 +74,8 @@ async def list_competitors(
     status_code=status.HTTP_201_CREATED,
     summary="Add a competitor",
     description=(
-        "Discovers the site's key pages, then saves the competitor. The address "
+        "Saves the competitor and returns at once. Its key pages are found in "
+        "the background: read `discovery_status` to follow that. The address "
         "must be a public website."
     ),
     responses={
@@ -81,17 +85,17 @@ async def list_competitors(
             "model": ValidationErrorResponse,
             "description": "Validation error or unsafe URL",
         },
-        500: {"model": ErrorResponse, "description": "Page discovery failed"},
     },
 )
 async def add_competitor(
     body: CompetitorCreate,
     current_user: CurrentUser,
+    queue: Queue,
     session: Session,
     service: Service,
 ) -> ApiResponse[CompetitorRead]:
     competitor = await service.add_competitor(
-        current_user.id, body.name, body.main_url, session
+        current_user.id, body.name, body.main_url, queue, session
     )
     return ApiResponse(
         message="Competitor added", data=CompetitorRead.model_validate(competitor)

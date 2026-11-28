@@ -1,6 +1,6 @@
 # Spec 004: Research jobs
 
-**Status:** Draft, awaiting approval
+**Status:** Approved 2026-11-28
 **Depends on:** spec 003
 
 ## Goal
@@ -17,7 +17,7 @@ Report endpoints and email (spec 005); schedules (spec 006).
 |---|---|
 | R-JOB-1 | `POST /research/trigger` creates a job for an owned competitor and returns at once |
 | R-JOB-2 | At most `ON_DEMAND_JOBS_PER_DAY` manual runs per user, enforced atomically |
-| R-JOB-3 | QStash calls signed endpoints; unsigned calls are refused |
+| R-JOB-3 | In production QStash calls signed endpoints; unsigned calls are refused. In development a Celery worker runs the same steps (D13) |
 | R-JOB-4 | Each pipeline step finishes within 300 seconds, saves its state and publishes the next |
 | R-JOB-5 | A repeated delivery changes nothing; a failed step resumes from the last saved state |
 | R-JOB-6 | Job status moves pending, running, completed or failed, and users can read it |
@@ -33,16 +33,22 @@ Report endpoints and email (spec 005); schedules (spec 006).
 | AC-JOB-4 | Delivering a step twice creates one report |
 | AC-JOB-5 | A step that keeps failing marks the job failed after its retries |
 | AC-JOB-6 | Adding a competitor returns without waiting for discovery |
-| AC-JOB-7 | A full run works locally through the QStash development server |
+| AC-JOB-7 | A full run works locally through a Celery worker |
 
-## Design notes and open questions
+## Design notes
 
-- Free QStash allows 1,000 messages a day: count messages per job.
-- Needs a place to store pipeline state between steps (a new table and migration).
-- Open: whether a competitor shows a `discovering` state while its pages are found.
-- A full real run took 263 seconds (2026-11-28), close to the 300-second step limit: split it.
-- Discovery reads only part of a very large site within 20 seconds; a job can allow longer.
-- `ResearchService.research` does not check ownership: the trigger route must.
+- Five kinds of step (gather, summarise, write, check, evaluate) over the graph's own nodes. A job
+  takes 5 to 13 queue messages, plus retries; discovery takes 1. Free QStash allows 1,000 a day (D30).
+- `JobCheckpoint` holds an unfinished job's state, step number and lease. It is removed when the job
+  ends (D31).
+- A finished job saves one report; reading and emailing reports are spec 005 (D28).
+- A competitor shows `discovery_status`: pending, discovering, ready or failed (D29).
+- Discovery in a job may take up to `DISCOVERY_TIMEOUT_SECONDS` (120).
+
+## Changes
+
+- 2026-11-29: Celery replaces the QStash development server for development, at the user's request
+  (R-JOB-3, AC-JOB-7, D13).
 
 ## Tasks
 

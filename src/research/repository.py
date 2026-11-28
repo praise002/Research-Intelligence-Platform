@@ -1,12 +1,72 @@
-"""Data access for the research pipeline's vector tables."""
+"""Data access for research jobs and the pipeline's vector tables."""
 
 import uuid
 from datetime import datetime
 
-from sqlmodel import col, delete, select
+from sqlmodel import col, delete, func, select, update
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from src.research.models import QueryCacheEntry, SourceEmbedding
+from src.repositories.base_repository import BaseRepository
+from src.research.models import Job, JobCheckpoint, QueryCacheEntry, SourceEmbedding
+
+
+class JobRepository(BaseRepository[Job]):
+    """Research jobs, always listed per owning user."""
+
+    def __init__(self) -> None:
+        super().__init__(Job)
+
+    async def list_by_user(
+        self, user_id: uuid.UUID, limit: int, offset: int, session: AsyncSession
+    ) -> list[Job]:
+        result = await session.exec(
+            select(Job)
+            .where(Job.user_id == user_id)
+            .order_by(col(Job.created_at).desc(), col(Job.id))
+            .limit(limit)
+            .offset(offset)
+        )
+        return list(result.all())
+
+    async def count_by_user(self, user_id: uuid.UUID, session: AsyncSession) -> int:
+        result = await session.exec(
+            select(func.count()).select_from(Job).where(Job.user_id == user_id)
+        )
+        return result.one()
+
+
+class JobCheckpointRepository:
+    async def add(self, checkpoint: JobCheckpoint, session: AsyncSession) -> None:
+        session.add(checkpoint)
+        await session.flush()
+
+    async def lock(
+        self, job_id: uuid.UUID, session: AsyncSession
+    ) -> JobCheckpoint | None:
+        """Held until the transaction ends, so two deliveries take turns."""
+        result = await session.exec(
+            select(JobCheckpoint)
+            .where(JobCheckpoint.job_id == job_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return result.first()
+
+    async def mark_published(
+        self, job_id: uuid.UUID, sequence: int, session: AsyncSession
+    ) -> None:
+        await session.exec(
+            update(JobCheckpoint)
+            .where(
+                col(JobCheckpoint.job_id) == job_id,
+                col(JobCheckpoint.sequence) == sequence,
+            )
+            .values(published=True)
+        )
+
+    async def delete(self, checkpoint: JobCheckpoint, session: AsyncSession) -> None:
+        await session.delete(checkpoint)
+        await session.flush()
 
 
 class SourceEmbeddingRepository:

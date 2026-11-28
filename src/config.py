@@ -147,7 +147,7 @@ class Settings(BaseSettings):
     # ── Timeouts (seconds)
     LLM_TIMEOUT: int = 60
     SERPER_TIMEOUT: int = 30
-    DISCOVERY_TIMEOUT_SECONDS: float = 20  # competitor page discovery, overall
+    DISCOVERY_TIMEOUT_SECONDS: float = 120  # page discovery job, overall
 
     # ── Research agent
     MAX_RESEARCH_LOOPS: int = 3
@@ -165,6 +165,19 @@ class Settings(BaseSettings):
     WEBSITE_CACHE_TTL: int = 604_800
     SEMANTIC_CACHE_TTL: int = 86_400
     SEMANTIC_CACHE_THRESHOLD: float = 0.90  # how alike two queries must be
+
+    # ── Background jobs: Celery in development, QStash in production
+    JOB_QUEUE: Literal["celery", "qstash"] | None = None  # follows ENVIRONMENT
+    CELERY_BROKER_URL: str = ""  # empty means REDIS_URL
+    QSTASH_URL: str = "https://qstash.upstash.io"
+    QSTASH_TOKEN: str = ""
+    QSTASH_CURRENT_SIGNING_KEY: str = ""
+    QSTASH_NEXT_SIGNING_KEY: str = ""
+    JOBS_BASE_URL: str = ""  # this app's public address, which QStash calls
+    JOB_STEP_ATTEMPTS: int = Field(default=3, ge=1, le=3)  # free QStash: 3 retries
+    JOB_RETRY_DELAY_SECONDS: int = 60
+    JOB_STEP_TIMEOUT_SECONDS: float = 270  # within the host's 300-second limit
+    JOB_LEASE_SECONDS: float = 300  # how long one delivery owns its step
 
     # ── Rate limits
     ON_DEMAND_JOBS_PER_DAY: int = 10
@@ -205,6 +218,26 @@ class Settings(BaseSettings):
     def _enforce_non_default_secrets(self) -> Self:
         if self.SECRET_KEY == "changethis" and self.ENVIRONMENT != "local":
             raise ValueError('SECRET_KEY is "changethis". Set a real value.')
+        return self
+
+    @model_validator(mode="after")
+    def _choose_job_queue(self) -> Self:
+        production = self.ENVIRONMENT == "production"
+        if self.JOB_QUEUE is None:
+            self.JOB_QUEUE = "qstash" if production else "celery"
+        if self.JOB_QUEUE == "celery":
+            if production:
+                raise ValueError("Production runs jobs with QStash, not Celery.")
+            self.CELERY_BROKER_URL = self.CELERY_BROKER_URL or self.REDIS_URL
+            return self
+        needed = (
+            "QSTASH_TOKEN",
+            "QSTASH_CURRENT_SIGNING_KEY",
+            "QSTASH_NEXT_SIGNING_KEY",
+            "JOBS_BASE_URL",
+        )
+        if missing := [name for name in needed if not getattr(self, name)]:
+            raise ValueError(f"QStash also needs: {', '.join(missing)}")
         return self
 
     @model_validator(mode="after")

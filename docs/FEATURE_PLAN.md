@@ -11,7 +11,7 @@ product. Where its stack differs from this file, this file wins. Older notes are
 | API | FastAPI on Vercel; this repository is backend only |
 | Database | Neon Postgres with pgvector |
 | Cache, sessions, rate limits | Upstash Redis |
-| Background jobs and schedules | Upstash QStash, in production and (through its local dev server) in development. No Celery |
+| Background jobs and schedules | Upstash QStash in production; a Celery worker with Redis in development (D13) |
 | Search | Serper |
 | Page extraction | `trafilatura`; Firecrawl when a page needs JavaScript or extraction fails |
 | Social and opinion data | Review sites and Reddit found through search, Hacker News, Bluesky. No Apify, no X |
@@ -47,10 +47,10 @@ product. Where its stack differs from this file, this file wins. Older notes are
 | Auth, profile, competitors | Working, with the shared conventions |
 | Models and first migration | All tables exist |
 | Providers | LLM, Serper, Redis, page extraction and Firecrawl tested offline |
-| Agent | The research pipeline runs end to end for real from a command, with checks, retries, cost totals and tracing; no API routes yet |
+| Agent | The research pipeline runs end to end for real from a command, with checks, retries, cost totals and tracing |
 | Reports, alerts, schedule | Models and schemas only |
-| Research API and jobs | Not started (spec 004) |
-| Background jobs, admin | Not started |
+| Research API and jobs | Request research and read job status; jobs and page discovery run in the background. Not tried with real QStash |
+| Admin | Not started |
 | Tests, evals, CI | Tests and smoke test work; CI written but not yet run; no evals |
 
 ## Workflow per feature
@@ -73,12 +73,12 @@ product. Where its stack differs from this file, this file wins. Older notes are
 | [006](specs/006-schedules-alerts.md) | Schedules and alerts | 005 |
 | [007](specs/007-operate.md) | Operate | 006 |
 
-Specs 003-007 are drafts: approve each one before its first slice. Hosting is postponed to 007.
+Specs 003 and 004 are approved; 005-007 are drafts: approve each one before its first slice. Hosting is postponed to 007.
 
 ## Notes for later specs
 
 - **003:** build the graph against fake providers first. Keep two loop counters (`loop_count`, `eval_retry_count`). Use `JobType` names (D3). The evaluator grades the formatted report; retries return to the synthesiser with feedback to synthesiser and formatter (D4). Prompts are `build_<use_case>_prompt()` functions (D6). `trigger_source` maps to `JobType` in code (D7). Cheap tasks go to the cheap model. Input guards run before any model sees fetched text. pgvector handles deduplication and the similar-query cache (D12), which needs an embedding model and a migration. Fetched URLs need the same private-address checks as R-12. Cache search and page results to save credits. Retire the prompt YAML files.
-- **004:** QStash calls signed endpoints; verify the signature. The job row is the source of truth. Each step finishes within Vercel's 300-second limit, saves its result and publishes the next step. Delivery can repeat, so every step must be safe to run twice. Watch the free limit of 1,000 messages a day. Competitor page discovery moves here.
+- **004:** QStash calls signed endpoints; verify the signature (Celery runs the same steps in development). The job row is the source of truth. Each step finishes within Vercel's 300-second limit, saves its result and publishes the next step. Delivery can repeat, so every step must be safe to run twice. Watch the free limit of 1,000 messages a day: a job takes 5 to 13. Competitor page discovery moves here.
 - **005:** `quality_score` is internal and never returned. Reports are sent automatically (D8).
 - **006:** QStash schedules replace Vercel cron and Celery beat. Alert scans take the short path (D5) and run periodically; the 5-minute target in the design is dropped. Choose the interval from cost.
 - **007:** a serverless app cannot be scraped reliably by Prometheus; decide between pushing metrics to a hosted Grafana or using Sentry and LangSmith alone. Reassess the circuit breaker against Neon's pooler.

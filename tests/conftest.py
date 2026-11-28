@@ -12,6 +12,7 @@ import os
 import socket
 import subprocess
 import sys
+import uuid
 from collections.abc import AsyncGenerator
 from pathlib import Path
 
@@ -19,7 +20,11 @@ import pytest
 from fastapi import Depends
 from httpx import ASGITransport, AsyncClient
 from redis import asyncio as aioredis
-from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
+from sqlalchemy.ext.asyncio import (
+    AsyncConnection,
+    AsyncEngine,
+    create_async_engine,
+)
 from sqlalchemy.pool import NullPool
 from sqlmodel.ext.asyncio.session import AsyncSession
 from testcontainers.postgres import PostgresContainer
@@ -45,6 +50,13 @@ TEST_ENV = {
     "SERPER_API_KEY": "test",
     "FIRECRAWL_API_KEY": "",
     "RESEND_API_KEY": "test",
+    "JOB_QUEUE": "celery",
+    "CELERY_BROKER_URL": "",
+    "JOBS_BASE_URL": "http://testserver",
+    "QSTASH_URL": "https://qstash.test",
+    "QSTASH_TOKEN": "test-qstash-token",
+    "QSTASH_CURRENT_SIGNING_KEY": "test-current-signing-key-of-32-bytes",
+    "QSTASH_NEXT_SIGNING_KEY": "test-next-signing-key-of-32-bytes!!",
     "RESEND_FROM_EMAIL": "reports@example.com",
     "JWT_SECRET": "test-jwt-secret-that-is-at-least-32-bytes-long",
     "JWT_ALGORITHM": "HS256",
@@ -151,10 +163,33 @@ async def redis_client() -> AsyncGenerator[aioredis.Redis, None]:
     await client.aclose()
 
 
+class RecordingQueue:
+    """Keeps published messages, so a test decides when a job runs."""
+
+    def __init__(self) -> None:
+        self.messages: list[tuple[str, dict, str]] = []
+        self.error: Exception | None = None
+
+    async def publish(self, task: str, payload: dict, dedup_id: str) -> None:
+        if self.error:
+            raise self.error
+        self.messages.append((task, payload, dedup_id))
+
+
 @pytest.fixture
-def app(db_connection: AsyncConnection, redis_client: aioredis.Redis):
+def job_queue() -> RecordingQueue:
+    return RecordingQueue()
+
+
+@pytest.fixture
+def app(
+    db_connection: AsyncConnection,
+    redis_client: aioredis.Redis,
+    job_queue: "RecordingQueue",
+):
     from src.auth.redis import RedisService
     from src.db.database import get_session
+    from src.jobs.dependencies import get_job_queue
     from src.main import app as fastapi_app
 
     # A new session per request, so lazy loading fails here as it would live.
@@ -163,6 +198,8 @@ def app(db_connection: AsyncConnection, redis_client: aioredis.Redis):
             yield session
 
     fastapi_app.dependency_overrides[get_session] = override_get_session
+    # No test publishes to a real queue unless it asks for one.
+    fastapi_app.dependency_overrides[get_job_queue] = lambda: job_queue
     # ASGITransport does not run the lifespan that normally sets these.
     fastapi_app.state.redis_client = redis_client
     fastapi_app.state.redis = RedisService(redis_client)
@@ -205,4 +242,56 @@ def auth_client(app, client: AsyncClient, current_user) -> AsyncClient:
         return await session.get(User, user_id)
 
     app.dependency_overrides[get_current_user] = override_current_user
+    return client
+
+
+@pytest.fixture
+async def committing_engine() -> AsyncGenerator[AsyncEngine, None]:
+    """For tests whose requests must truly overlap: nothing is rolled back."""
+    from src.config import settings
+
+    engine = create_async_engine(settings.DATABASE_URL, poolclass=NullPool)
+    yield engine
+    await engine.dispose()
+
+
+@pytest.fixture
+async def committing_session(
+    committing_engine: AsyncEngine,
+) -> AsyncGenerator[AsyncSession, None]:
+    async with AsyncSession(committing_engine, expire_on_commit=False) as session:
+        yield session
+
+
+@pytest.fixture
+async def committing_user(committing_engine: AsyncEngine):
+    """A saved user, deleted afterwards along with everything that depends on it."""
+    from src.auth.models import User
+
+    user = User(
+        first_name="Race", last_name="User", email=f"{uuid.uuid4()}@example.com"
+    )
+    async with AsyncSession(committing_engine, expire_on_commit=False) as session:
+        session.add(user)
+        await session.commit()
+    yield user
+    async with AsyncSession(committing_engine) as session:
+        await session.delete(await session.get(User, user.id))
+        await session.commit()
+
+
+@pytest.fixture
+def committing_client(
+    app, client: AsyncClient, committing_engine: AsyncEngine, committing_user
+) -> AsyncClient:
+    """Signed in, with a real, separate database session for every request."""
+    from src.auth.dependencies import get_current_user
+    from src.db.database import get_session
+
+    async def real_session():
+        async with AsyncSession(committing_engine, expire_on_commit=False) as session:
+            yield session
+
+    app.dependency_overrides[get_session] = real_session
+    app.dependency_overrides[get_current_user] = lambda: committing_user
     return client

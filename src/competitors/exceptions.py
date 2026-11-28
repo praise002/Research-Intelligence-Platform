@@ -7,7 +7,10 @@ class CompetitorAlreadyExists(ARCIPError):
 
 
 class SourceDiscoveryFailed(ARCIPError):
-    """No page at all was found; the fallback paths make this a bug upstream."""
+    """
+    No page at all was found; the fallback paths make this a bug upstream. Raised
+    inside the discovery job, never to a client.
+    """
 
     message = "Could not discover any pages for this competitor"
     error_code = "source_discovery_failed"

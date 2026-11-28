@@ -12,9 +12,11 @@ from src.competitors.router import router as competitors_router
 from src.config import settings
 from src.custom_logging import setup_logging
 from src.error_registry import register_all_error_handlers
+from src.jobs.router import router as jobs_router
 from src.middleware import register_middleware
 from src.profile.router import router as profile_router
 from src.providers.redis_client import create_redis
+from src.research.router import router as research_router
 from src.schemas import ValidationErrorResponse
 from src.tracing import configure_tracing
 
@@ -67,6 +69,10 @@ app.include_router(profile_router, prefix=f"/api/{VERSION}/profile", tags=["Prof
 app.include_router(
     competitors_router, prefix=f"/api/{VERSION}/competitors", tags=["Competitors"]
 )
+app.include_router(
+    research_router, prefix=f"/api/{VERSION}/research", tags=["Research"]
+)
+app.include_router(jobs_router, prefix=f"/api/{VERSION}/jobs", tags=["Jobs"])
 
 
 def custom_openapi():

@@ -26,6 +26,16 @@ class CompetitorRepository(BaseRepository[Competitor]):
         )
         return result.first()
 
+    async def lock(self, id: uuid.UUID, session: AsyncSession) -> Competitor | None:
+        """Held until the transaction ends, so two deliveries take turns."""
+        result = await session.exec(
+            select(Competitor)
+            .where(Competitor.id == id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return result.first()
+
     async def list_by_user(
         self, user_id: uuid.UUID, limit: int, offset: int, session: AsyncSession
     ) -> list[Competitor]:

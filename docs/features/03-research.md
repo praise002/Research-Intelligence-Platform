@@ -1,31 +1,34 @@
 # Research pipeline
 
-**Last updated:** 2026-11-28
+**Last updated:** 2026-11-29
 **Specs:** [003 Research pipeline](../specs/003-research-pipeline.md) (built) ·
-[004 Research jobs](../specs/004-research-jobs.md) (not built)
+[004 Research jobs](../specs/004-research-jobs.md) (built)
 
-This document explains how ARCIP researches a competitor and checks what it writes. The spec is the
-contract; this is the explanation.
+This document explains how research is requested, how it runs in the background, and how ARCIP
+researches a competitor and checks what it writes. The specs are the contract; this is the
+explanation.
 
 ## Contents
 
 1. [A story](#a-story)
 2. [What it covers and leaves out](#what-it-covers-and-leaves-out)
 3. [How it works](#how-it-works)
-4. [Data model](#data-model)
-5. [Service layer](#service-layer)
-6. [API reference and commands](#api-reference-and-commands)
-7. [Security](#security)
-8. [Third-party services](#third-party-services)
-9. [Edge cases](#edge-cases)
-10. [Known gaps](#known-gaps)
-11. [Status](#status)
+4. [Background jobs](#background-jobs)
+5. [Data model](#data-model)
+6. [Service layer](#service-layer)
+7. [API reference and commands](#api-reference-and-commands)
+8. [Security](#security)
+9. [Third-party services](#third-party-services)
+10. [Edge cases](#edge-cases)
+11. [Known gaps](#known-gaps)
+12. [Status](#status)
 
 ## A story
 
 Ada runs marketing at a small software company. A rival, call it Brightdesk, has been turning up in
-lost deals. Ada has added Brightdesk in ARCIP, which saved its most useful web pages. Ada cannot
-start research from the app yet, so they ask Tunde, a developer on the team, who runs one command.
+lost deals. Ada adds Brightdesk in ARCIP, which answers at once and finds its most useful web pages
+a moment later. Ada then requests research. ARCIP replies straight away with a job number, and the
+job shows as pending, then running.
 
 For a few minutes ARCIP works on its own:
 
@@ -38,7 +41,11 @@ For a few minutes ARCIP works on its own:
   weaknesses, opportunities and threats, trends, and a numbered list of sources.
 - It checks the report against its sources and grades it. A weak report is rewritten.
 
-Tunde sends Ada the report. At the top is a warning: some claims may not be supported by the
+Halfway through, a model service stops answering. The job waits a minute and carries on from the
+last finished step, without searching again. Soon it shows as completed.
+
+Ada cannot open the report in ARCIP yet (that comes with spec 005), so Tunde, a developer on the
+team, copies it from the database. At the top is a warning: some claims may not be supported by the
 sources. Ada follows the citation numbers to the pages behind the two claims they care most about
 before repeating them to the sales team. That is how the report is meant to be used: a fast first
 draft with its evidence attached, not a verdict.
@@ -47,11 +54,11 @@ draft with its evidence attached, not a verdict.
 
 | Covered | Not yet |
 |---|---|
-| Research for one saved competitor, run by a developer | Starting research from the app (spec 004) |
+| Requesting research through the API and reading its status | Reading and rating reports (spec 005) |
 | Sources from the competitor's pages, web search, news, reviews, Reddit, Hacker News, Bluesky | X, LinkedIn and other social networks (not planned) |
-| Checks on sources and on the report | Saving reports in the database, reading and rating them (spec 005) |
-| Cost of model calls for each run | Emailing reports (spec 005) |
-| LangSmith traces, when switched on | Schedules and alerts (spec 006), evaluation datasets (spec 007) |
+| Checks on sources and on the report | Emailing reports (spec 005) |
+| Running in the background, with retries, and saving the report | Cancelling a job (not planned yet) |
+| Model cost in the logs; LangSmith traces, when switched on | Schedules and alerts (spec 006), evaluation datasets (spec 007) |
 
 ## How it works
 
@@ -128,35 +135,124 @@ could not run, or a report below the quality bar. The score itself is never show
 | A page's text | Redis | 7 days for websites, 24 hours for other types |
 | A similar search about the same competitor (at least `SEMANTIC_CACHE_THRESHOLD`, 0.90) | Postgres with pgvector | 24 hours (`SEMANTIC_CACHE_TTL`), first round only |
 
+## Background jobs
+
+### Requesting a run
+
+1. The competitor must belong to the user; otherwise the answer is "not found".
+2. A user has `ON_DEMAND_JOBS_PER_DAY` (10) runs in any day that starts with their first one. The
+   count is kept in Redis and cannot be passed by requests sent together. If it cannot be checked,
+   nothing is created.
+3. The job and its starting point are saved, the first message is queued, and the job number is
+   returned. If the queue cannot be reached, the job is marked failed and the request fails. The run
+   still counts.
+
+A job is `pending`, then `running`, then `completed` or `failed`.
+
+### Queues
+
+| Where | Queue | Who runs the step |
+|---|---|---|
+| Development | Celery, with Redis as its broker | The `worker` service in [compose.yaml](../../compose.yaml) |
+| Production | Upstash QStash | The app itself, through its [job endpoints](#job-endpoints) |
+
+`JOB_QUEUE` selects one and follows `ENVIRONMENT` when empty. Production cannot use Celery.
+
+### Steps
+
+A hosted request may last 300 seconds, so the graph runs in parts
+([steps.py](../../src/agent/steps.py)). Each message runs one part, saves the state and queues the
+next.
+
+| Step | Does | Times per job |
+|---|---|---|
+| gather | One round of queries, collection and validation | 1 to 3 |
+| summarise | Summaries | 1 |
+| write | Analysis and report | 1 to 3 |
+| check | Fact check | 1 to 3 |
+| evaluate | Grade; on the last round, add warnings | 1 to 3 |
+
+That is 5 to 13 messages for a job, plus retries.
+
+### Repeats and failures
+
+- A message names the job and a step number. It runs only if that is the job's next step, so a
+  second delivery changes nothing.
+- While a step runs it holds a lease for `JOB_LEASE_SECONDS` (300); another delivery of the same
+  step is asked to come back later.
+- A step has `JOB_STEP_TIMEOUT_SECONDS` (270). A failed step keeps the last saved state and is
+  delivered again after `JOB_RETRY_DELAY_SECONDS` (60).
+- After `JOB_STEP_ATTEMPTS` (3) attempts the job is marked failed. A run that finds no usable source
+  fails at once.
+- If the next message cannot be queued, delivering the current one again queues it.
+- A finished job saves exactly one report, in the same transaction that marks it completed.
+
 ## Data model
 
-Defined in [models.py](../../src/research/models.py).
+Defined in [research/models.py](../../src/research/models.py) and
+[reports/models.py](../../src/reports/models.py).
 
 | Store | Holds |
 |---|---|
+| `Job` table | One requested run: user, competitor, type, status and times |
+| `JobCheckpoint` table | An unfinished job's next step, step number, saved state, attempts and lease. Removed when the job ends |
+| `Report` table | The finished report, its source count and score, linked to its job |
 | `SourceEmbedding` table | One vector per kept source, grouped by run. Rows older than a day are removed by later runs |
 | `QueryCacheEntry` table | A query, its vector and its results, grouped by competitor |
 | Redis `search:*`, `page:*` | Cached searches and pages |
 | Redis `firecrawl:credits_used` | Backup-service credits spent so far |
+| Redis `rate_limit:research:*` | Each user's runs today |
 
-The run's working data lives in memory ([state.py](../../src/agent/state.py)). A `Job` table exists
-but research does not write to it yet.
+The working data of a run is described in [state.py](../../src/agent/state.py).
 
 ## Service layer
 
 | Part | Role |
 |---|---|
-| [ResearchService](../../src/research/service.py) | Loads a saved competitor, runs the graph, totals model usage |
+| [ResearchService](../../src/research/service.py) | Requests and reads jobs; runs one-off research for the command |
+| [ResearchStepService](../../src/research/runner.py) | Runs one queued step and decides what happens to the job |
+| [jobs/](../../src/jobs/) | Messages, the queue interface, the signed endpoints and the dispatcher |
+| [qstash_client.py](../../src/providers/qstash_client.py), [celery_app.py](../../src/tasks/celery_app.py) | The two queues |
 | [clients.py](../../src/agent/clients.py) | The interfaces the graph depends on, so it can run offline with [fakes.py](../../src/agent/fakes.py) |
 | [research/clients.py](../../src/research/clients.py) | Wires up the real services |
 | [caching.py](../../src/research/caching.py), [dedup.py](../../src/research/dedup.py) | Caches and the repeat check |
-| [repository.py](../../src/research/repository.py) | Database access for the two vector tables |
+| [repository.py](../../src/research/repository.py) | Database access for jobs, checkpoints and vectors |
 | [prompts/](../../src/agent/prompts/) | One function per prompt |
 | [llm_client.py](../../src/providers/llm_client.py) | Model calls: retries, fallback model, output validation, cost |
 
 ## API reference and commands
 
-There are **no HTTP routes** for research yet. These commands are run by a developer:
+### Routes for users
+
+All need an access token (see [01-identity](01-identity.md)).
+
+| Method and path | Body or query | Returns |
+|---|---|---|
+| `POST /api/v1/research/trigger` | `competitor_id` | 202 with `job_id` and `status` |
+| `GET /api/v1/research/jobs` | `limit` (1 to 100, default 20), `offset` | The user's jobs, newest first, with `meta` |
+| `GET /api/v1/research/jobs/{job_id}` | | `status`, `competitor_id`, `job_type` and times |
+
+| `err_code` | Status | Meaning |
+|---|---|---|
+| `not_found` | 404 | No such competitor or job, or it belongs to someone else |
+| `rate_limit_exceeded` | 429 | No runs left today |
+| `service_error` | 500 | The queue or the limit check is unavailable |
+
+### Job endpoints
+
+Only QStash calls these.
+
+| Method and path | Body |
+|---|---|
+| `POST /api/v1/jobs/research-step` | `job_id`, `sequence` |
+| `POST /api/v1/jobs/discovery` | `competitor_id` |
+
+200 means the message is dealt with. 401 (`invalid_signature`) means the call was not signed. 500
+(`job_step_failed`) and 503 (`job_step_busy`, with `Retry-After`) ask for another delivery.
+
+### Commands
+
+These are run by a developer:
 
 | Command | Does | Spends credits |
 |---|---|---|
@@ -164,12 +260,18 @@ There are **no HTTP routes** for research yet. These commands are run by a devel
 | `docker compose exec api python -m scripts.collect_sources "<name>" <url>` | Only the collection and validation steps | Yes |
 | `venv/bin/python -m scripts.demo_research` | The whole graph on made-up data; add `--low-score` to watch retries | No |
 | `venv/bin/python -m scripts.check_llm` | One short call to each model role | Yes |
+| `docker compose restart worker` | Loads code changes into the worker | No |
 
 [research.py](../../scripts/research.py) and
 [collect_sources.py](../../scripts/collect_sources.py) accept `--firecrawl-limit` (default 5).
 
 ## Security
 
+- **Ownership:** research and job status are limited to the signed-in user.
+- **Spending:** the daily limit is applied before a job is created.
+- **Job endpoints:** each call must carry a QStash signature, made with the current or next signing
+  key, unexpired, and matching both the address (`JOBS_BASE_URL`) and the body. Without keys every
+  call is refused.
 - **Fetching:** only public addresses are contacted, checked again on every redirect
   ([safe_http.py](../../src/providers/safe_http.py)). `robots.txt` is respected
   ([robots.py](../../src/providers/robots.py)): a site that refuses or cannot be reached for it is
@@ -193,6 +295,7 @@ There are **no HTTP routes** for research yet. These commands are run by a devel
 | Serper | Web search | `SERPER_API_KEY` |
 | Firecrawl | Backup page reading; one-time credits, stopped at `FIRECRAWL_CREDIT_LIMIT` | `FIRECRAWL_API_KEY` |
 | Hacker News, Bluesky | Community posts, no key | none |
+| Upstash QStash | The production job queue | `QSTASH_TOKEN`, `QSTASH_CURRENT_SIGNING_KEY`, `QSTASH_NEXT_SIGNING_KEY`, `JOBS_BASE_URL` |
 | LangSmith | Traces | `LANGCHAIN_API_KEY`, `LANGCHAIN_PROJECT` |
 
 Default models ([config.py](../../src/config.py)):
@@ -218,6 +321,10 @@ Prices used for cost totals are in `LLM_PRICES` and must be kept current by hand
 | The grader or fact checker is unavailable | The report is returned with a warning that it was not checked |
 | The writing model and its backup both fail | The run fails |
 | No usable sources after all rounds | The run fails |
+| A step fails or runs too long | It is delivered again from the saved state; after the last attempt the job is failed |
+| The same message arrives twice | The second changes nothing |
+| The competitor is deleted during a run | The job is deleted with it and later messages do nothing |
+| Research is requested before page discovery finishes | The run starts without saved pages |
 
 ## Known gaps
 
@@ -227,16 +334,20 @@ Prices used for cost totals are in `LLM_PRICES` and must be kept current by hand
 - **Fact warnings.** Both full real runs ended with the "may not be supported" warning after their
   one correction. Whether the checker is too strict or the writing overreaches has not been studied.
 - **Quality scores are untested.** The 4.0 bar has not been compared with human judgement.
-- **Run time.** The second full run took about four and a half minutes, with a few failed
-  connections along the way. Spec 004 must split the work, as one hosted step is limited to
-  300 seconds.
-- **Cost.** Model cost is totalled per run but not stored. Search and backup credits are not in it.
+- **Reports cannot be read** through the API until spec 005.
+- **A job can be left unfinished** if the database or queue stays down until the queue gives up. It
+  then shows as pending or running for good; nothing sweeps such jobs yet.
+- **QStash is untested.** Publishing and signature checks are tested only against stand-ins.
+- **Repeated work.** A retried step pays for its model calls again.
+- **Cost.** Model cost is logged for each step but not stored. Search and backup credits are not in it.
 - **Lost results.** Some search results are redirect links that cannot be read or cited.
 - **Cache savings are small,** because the model writes different queries each time.
 - **English only.**
 
 ## Status
 
-Spec 003 is built. It is tested offline with fake services, and has been run for real from end to
-end: the second full run kept 9 sources, made 29 model calls costing about 7 US cents, and was traced
-in LangSmith. Research cannot yet be started, saved or read through the API.
+Specs 003 and 004 are built and not deployed. Tests use fake AI services, with a real database, Redis
+and Celery worker. One real run through the local worker (2026-11-29, on Notion) completed in about
+two minutes: 8 step messages including one rewrite, a longest step of about 30 seconds, 15 sources,
+about 7 US cents in model calls, and one saved report. Production's queue, QStash, has not been used,
+and reports cannot yet be read through the API.

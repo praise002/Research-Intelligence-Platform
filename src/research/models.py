@@ -56,6 +56,28 @@ class Job(SQLModel, table=True):
     )
 
 
+class JobCheckpoint(SQLModel, table=True):
+    """
+    Where an unfinished research job stands (R-JOB-4, 5). It exists only while
+    the job is pending or running.
+    """
+
+    job_id: uuid.UUID = Field(
+        foreign_key="job.id", primary_key=True, ondelete="CASCADE"
+    )
+    step: str  # the next step to run, a ResearchStep
+    sequence: int = 0  # how many steps have finished
+    state: dict = Field(sa_column=Column(JSONB, nullable=False))
+    published: bool = False  # the queue holds the message for this sequence
+    attempts: int = 0  # deliveries that started this step
+    # One delivery at a time runs a step; a killed one gives it up on expiry.
+    lease_token: uuid.UUID | None = None
+    lease_until: datetime | None = Field(
+        default=None,
+        sa_type=DateTime(timezone=True),  # type: ignore[call-overload]
+    )
+
+
 class SourceEmbedding(SQLModel, table=True):
     """
     One source kept by a run, so near-identical ones count once (R-PIP-6).

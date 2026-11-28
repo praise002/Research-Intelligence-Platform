@@ -10,7 +10,7 @@ from pydantic import (
     field_validator,
 )
 
-from src.competitors.enums import SourceType
+from src.competitors.enums import DiscoveryStatus, SourceType
 
 
 class CompetitorBase(BaseModel):
@@ -97,6 +97,7 @@ class CompetitorSummary(BaseModel):
     id: UUID
     name: str
     main_url: str
+    discovery_status: DiscoveryStatus
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
@@ -106,6 +107,7 @@ class CompetitorRead(CompetitorBase):
     """GET /competitors/{id} — full detail with discovered sources."""
 
     id: UUID
+    discovery_status: DiscoveryStatus
     created_at: datetime
     # The model calls this relationship `competitor_sources`.
     sources: list[CompetitorSourceRead] = Field(

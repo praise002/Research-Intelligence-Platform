@@ -24,7 +24,7 @@ Response-shape and layering changes (spec 002), agent nodes and the Firecrawl cl
 | R-STB-7 | Refresh works once per token and only for active users |
 | R-STB-8 | Retries apply to transient errors only, at one layer |
 | R-STB-9 | The app deploys to Vercel with Neon and Upstash, and passes a health check |
-| R-STB-10 | No code or configuration for Celery, Tavily or Apify remains |
+| R-STB-10 | No code or configuration for Tavily or Apify remains; production does not need Celery (D13, revised 2026-11-29) |
 
 ## Acceptance criteria
 
@@ -43,7 +43,7 @@ Response-shape and layering changes (spec 002), agent nodes and the Firecrawl cl
 | AC-STB-11 | `2026-06-19` and `10 000 000` survive redaction; a real phone number does not |
 | AC-STB-12 | A Vercel preview deployment returns 200 on `/health` and completes a database and Redis request |
 | AC-STB-13 | `pytest` and `ruff check src tests` pass |
-| AC-STB-14 | A search of `src`, requirements and Compose finds no Celery, Tavily or Apify references |
+| AC-STB-14 | A search of `src`, requirements and Compose finds no Tavily or Apify references; Celery is only in the development requirements and `src/tasks` |
 
 ## Tasks
 

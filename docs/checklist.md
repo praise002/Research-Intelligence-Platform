@@ -12,7 +12,7 @@ requirements; `REFACTOR_TODO.md` holds item detail and decisions. Each slice car
 | 001 Stabilise | approved 2026-11-26 |
 | 002 Conventions | approved 2026-11-28 |
 | 003 Research pipeline | approved 2026-11-28 |
-| 004 Research jobs | not approved |
+| 004 Research jobs | approved 2026-11-28 |
 | 005 Reports and delivery | not approved |
 | 006 Schedules and alerts | not approved |
 | 007 Operate | not approved |
@@ -235,7 +235,7 @@ service layer; API reference; security; third-party services; edge cases; known 
 
 ## Spec 004: Research jobs
 
-- [ ] **004.1 Trigger research**
+- [x] **004.1 Trigger research**
   Becomes usable: a job can be requested.
   Spec ref: R-JOB-1, 2, 6; AC-JOB-1, 2
   Build: research domain, daily limit, job status routes.
@@ -243,15 +243,15 @@ service layer; API reference; security; third-party services; edge cases; known 
   Check yourself: trigger a job in the docs page.
   Commit: `feat(research): trigger jobs with a daily limit`
 
-- [ ] **004.2 Signed job endpoints**
+- [x] **004.2 Signed job endpoints**
   Becomes usable: only the queue can run steps.
   Spec ref: R-JOB-3; AC-JOB-3
-  Build: QStash client, signature check, development server in Compose.
+  Build: QStash client, signature check, Celery worker in Compose for development.
   Verify (mechanical): `venv/bin/pytest tests/integration/research`
   Check yourself: call a job endpoint without a signature.
   Commit: `feat(jobs): add signed queue endpoints`
 
-- [ ] **004.3 Pipeline in steps**
+- [x] **004.3 Pipeline in steps**
   Becomes usable: research runs in the background.
   Spec ref: R-JOB-4, 5; AC-JOB-4, 5, 7
   Build: state table, one endpoint per step, idempotency, failure handling.
@@ -259,7 +259,7 @@ service layer; API reference; security; third-party services; edge cases; known 
   Check yourself: trigger a job and watch it complete.
   Commit: `feat(jobs): run research as resumable steps`
 
-- [ ] **004.4 Discovery in the background**
+- [x] **004.4 Discovery in the background**
   Becomes usable: adding a competitor is fast.
   Spec ref: R-JOB-7; AC-JOB-6
   Build: move discovery to a job.
@@ -267,7 +267,7 @@ service layer; API reference; security; third-party services; edge cases; known 
   Check yourself: add a competitor and see pages appear.
   Commit: `refactor(competitors): discover pages in a job`
 
-- [ ] **004.5 Research jobs story**
+- [x] **004.5 Research jobs story**
   Becomes usable: the research document explains triggering and background steps.
   Spec ref: spec 004; format in `Feature stories` above
   Build: extend `docs/features/03-research.md`.
@@ -454,3 +454,13 @@ service layer; API reference; security; third-party services; edge cases; known 
 - 003.8: two traced real runs. The first (6.6 cents) lost the relevance and repeat checks to a network outage; the second (6.8 cents, 263s) kept 9 sources, all about the competitor. Both ended with the unsupported-claims warning; worth studying in 007.3.
 - 003.9: story written. The features index (`docs/features/README.md`) and the competitors update named in 003.3 remain with 002.7.
 - 002.7 (2026-11-28): index, identity and competitor stories written, including the page ranking named in 003.3. Writing them showed that `llms.txt` links in Markdown form are not read (not fixed).
+- 004.1 (2026-11-28): the daily limit is a 24-hour window from the first run, counted in Redis (D27). Jobs stay pending until 004.3. `RedisClient.increment` now sets the count and its expiry in one transaction.
+- 004.2 (2026-11-29): at the user's request development uses Celery, not the QStash development
+  server (D13). QStash is called over HTTP without its SDK; publishing and signatures are tested only
+  against stand-ins.
+- 004.2-004.5 were built in one run at the user's request, with one verify and commit at the end.
+- 004.3: steps, leases and attempts as D30 and D31. Reports are saved by the job (D28).
+- 004.4: discovery status added (D29); `DISCOVERY_TIMEOUT_SECONDS` raised from 20 to 120.
+- 004.3: one real run through the local worker (2026-11-29): 123s, 8 messages, about $0.066 in model
+  calls. Its sources included a careers page and an unrelated company (Notion Capital); study in 007.3.
+- Spec 004 verify (2026-11-29): a result that could not be saved left a job running for ever; fixed.

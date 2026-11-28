@@ -1,13 +1,17 @@
-"""Business logic for competitors. Page discovery lives in discovery.py."""
+"""
+Business logic for competitors. Pages are found by a queued job (R-JOB-7); how
+they are found is in discovery.py.
+"""
 
 import uuid
+from collections.abc import Callable
 from typing import NoReturn
 
 from sqlalchemy.exc import IntegrityError
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.competitors.discovery import SiteDiscovery
-from src.competitors.enums import SourceType
+from src.competitors.enums import DiscoveryStatus, SourceType
 from src.competitors.exceptions import (
     CompetitorAlreadyExists,
     SourceDiscoveryFailed,
@@ -19,8 +23,12 @@ from src.competitors.models import (
     CompetitorSource,
 )
 from src.competitors.repository import CompetitorRepository, CompetitorSourceRepository
+from src.config import settings
 from src.custom_logging import get_logger
-from src.exceptions import NotFound
+from src.exceptions import NotFound, ServiceError
+from src.jobs.enums import JobTask
+from src.jobs.exceptions import JobStepFailed
+from src.jobs.queue import JobQueue
 from src.providers.safe_http import UnsafeUrlError
 
 log = get_logger(__name__)
@@ -54,19 +62,20 @@ class CompetitorService:
         return competitor
 
     async def add_competitor(
-        self, user_id: uuid.UUID, name: str, main_url: str, session: AsyncSession
+        self,
+        user_id: uuid.UUID,
+        name: str,
+        main_url: str,
+        queue: JobQueue,
+        session: AsyncSession,
     ) -> Competitor:
         """
-        Discover the site's pages, then save the competitor and its pages in one
-        transaction. Discovery comes first so no write waits on the network.
+        Save the competitor and queue the search for its pages. If it cannot be
+        queued, the competitor is kept and its discovery marked failed.
         """
         await self._ensure_public_url(main_url)
         if await self.competitor_repo.get_by_name_and_user(user_id, name, session):
             raise CompetitorAlreadyExists()
-
-        discovered = await self.discovery.discover(main_url)
-        if not discovered:
-            raise SourceDiscoveryFailed()
 
         try:
             competitor = await self.competitor_repo.create(
@@ -74,8 +83,88 @@ class CompetitorService:
             )
         except IntegrityError as exc:
             await self._raise_if_name_taken(exc, session)
-
         competitor_id = competitor.id
+        await session.commit()
+
+        try:
+            await queue.publish(
+                JobTask.discovery,
+                {"competitor_id": str(competitor_id)},
+                dedup_id=f"discovery-{competitor_id}",
+            )
+        except ServiceError:
+            await self.competitor_repo.update(
+                competitor, {"discovery_status": DiscoveryStatus.failed}, session
+            )
+            await session.commit()
+        return await self.competitor_repo.get_by_id(competitor_id, session)
+
+    async def run_discovery(
+        self, competitor_id: uuid.UUID, session_factory: Callable[[], AsyncSession]
+    ) -> None:
+        """
+        One queued delivery. Returns when none other is needed; raises
+        JobStepFailed to be delivered again. Pages are saved once, however many
+        deliveries search for them.
+        """
+        async with session_factory() as session:
+            competitor = await self.competitor_repo.lock(competitor_id, session)
+            if competitor is None or competitor.discovery_status in (
+                DiscoveryStatus.ready,
+                DiscoveryStatus.failed,
+            ):
+                return
+            if competitor.discovery_attempts >= settings.JOB_STEP_ATTEMPTS:
+                await self._finish_discovery(
+                    competitor, DiscoveryStatus.failed, session
+                )
+                return
+            attempt = competitor.discovery_attempts + 1
+            main_url = competitor.main_url
+            await self.competitor_repo.update(
+                competitor,
+                {
+                    "discovery_status": DiscoveryStatus.discovering,
+                    "discovery_attempts": attempt,
+                },
+                session,
+            )
+            await session.commit()
+
+        try:
+            discovered = await self.discovery.discover(main_url)
+            if not discovered:
+                raise SourceDiscoveryFailed()
+            async with session_factory() as session:
+                await self._save_pages(competitor_id, discovered, session)
+        except Exception as exc:  # whatever went wrong, the attempt is spent
+            final = attempt >= settings.JOB_STEP_ATTEMPTS
+            log.warning(
+                "competitor.discovery.failed",
+                competitor_id=str(competitor_id),
+                attempt=attempt,
+                final=final,
+                error=str(exc),
+                exc_info=True,
+            )
+            if not final:
+                raise JobStepFailed() from exc
+            async with session_factory() as session:
+                competitor = await self.competitor_repo.lock(competitor_id, session)
+                if competitor and competitor.discovery_status != DiscoveryStatus.ready:
+                    await self._finish_discovery(
+                        competitor, DiscoveryStatus.failed, session
+                    )
+
+    async def _save_pages(
+        self,
+        competitor_id: uuid.UUID,
+        discovered: list[tuple[str, str]],
+        session: AsyncSession,
+    ) -> None:
+        competitor = await self.competitor_repo.lock(competitor_id, session)
+        if competitor is None or competitor.discovery_status == DiscoveryStatus.ready:
+            return
         await self.source_repo.bulk_create(
             [
                 CompetitorSource(
@@ -87,8 +176,15 @@ class CompetitorService:
             ],
             session,
         )
+        await self._finish_discovery(competitor, DiscoveryStatus.ready, session)
+
+    async def _finish_discovery(
+        self, competitor: Competitor, status: DiscoveryStatus, session: AsyncSession
+    ) -> None:
+        await self.competitor_repo.update(
+            competitor, {"discovery_status": status}, session
+        )
         await session.commit()
-        return await self.competitor_repo.get_by_id(competitor_id, session)
 
     async def update_competitor(
         self, competitor: Competitor, updates: dict, session: AsyncSession

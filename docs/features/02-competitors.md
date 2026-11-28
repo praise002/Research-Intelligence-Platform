@@ -1,9 +1,10 @@
 # Competitors and page discovery
 
-**Last updated:** 2026-11-28
+**Last updated:** 2026-11-29
 **Specs:** [001 Stabilise](../specs/001-stabilise.md) ·
 [002 Conventions](../specs/002-conventions.md) ·
-[003 Research pipeline](../specs/003-research-pipeline.md) (page ranking)
+[003 Research pipeline](../specs/003-research-pipeline.md) (page ranking) ·
+[004 Research jobs](../specs/004-research-jobs.md) (background discovery)
 
 This document explains how a user keeps a list of competitors and how ARCIP picks the pages worth
 watching on each one's website. The specs are the contract; this is the explanation.
@@ -25,9 +26,10 @@ watching on each one's website. The specs are the contract; this is the explanat
 ## A story
 
 Ada keeps losing deals to a rival, call it Brightdesk. Ada adds it by name and web address, typing
-just `brightdesk.example`. ARCIP fills in the `https://`, looks through the site's own list of pages,
-and after a few seconds shows up to ten of them: the home page and pricing first, then product and
-feature pages, then news and blog posts. The careers and privacy pages are not there.
+just `brightdesk.example`. ARCIP fills in the `https://` and saves it at once, marked as pending. In
+the background it looks through the site's own list of pages, and a little later the competitor is
+ready, with up to ten of them: the home page and pricing first, then product and feature pages, then
+news and blog posts. The careers and privacy pages are not there.
 
 A week later Ada tries to add "Brightdesk" again and is told they are already tracking it. When
 Brightdesk moves to a new address, Ada edits the entry. The saved pages do not change: to discover
@@ -36,7 +38,7 @@ the new site's pages, Ada deletes the competitor and adds it again.
 Their colleague Bola uses ARCIP too. Bola cannot see Ada's list, and if Bola guesses the ID of one
 of Ada's competitors, ARCIP answers that there is no such thing.
 
-When Tunde, a developer, runs research on Brightdesk, the saved pages are where it starts.
+When Ada requests research on Brightdesk, the saved pages are where it starts.
 
 ## What it covers and leaves out
 
@@ -45,7 +47,7 @@ When Tunde, a developer, runs research on Brightdesk, the saved pages are where 
 | Add, list, view, rename, re-address and delete competitors | Sharing competitors between users or teams |
 | Discovering and ranking up to ten pages when a competitor is added | Rediscovering pages later, or editing the page list by hand |
 | Refusing addresses that are not public | Watching pages for changes (spec 006, not built) |
-| Using saved pages in research (see [03-research](03-research.md)) | Running discovery in the background (spec 004, not built) |
+| Discovery in the background, with its status (see also [03-research](03-research.md)) | Asking for a failed discovery to run again |
 
 ## How it works
 
@@ -55,8 +57,17 @@ When Tunde, a developer, runs research on Brightdesk, the saved pages are where 
    is given.
 2. It must resolve only to public addresses.
 3. The name must be new for this user.
-4. Pages are discovered, within `DISCOVERY_TIMEOUT_SECONDS` (20) for the whole search.
-5. The competitor and its pages are saved together.
+4. The competitor is saved with `discovery_status` `pending`, and the answer is sent.
+5. A queued job (see [background jobs](03-research.md#background-jobs)) finds the pages, within
+   `DISCOVERY_TIMEOUT_SECONDS` (120) for the whole search, and saves them together with the status
+   `ready`.
+
+| `discovery_status` | Meaning |
+|---|---|
+| `pending` | Waiting for a worker |
+| `discovering` | Pages are being looked for |
+| `ready` | The pages are saved |
+| `failed` | The job could not be queued, or failed `JOB_STEP_ATTEMPTS` (3) times |
 
 ### Discovery
 
@@ -95,7 +106,7 @@ Defined in [models.py](../../src/competitors/models.py).
 
 | Table | Fields |
 |---|---|
-| `Competitor` | `id`, `user_id`, `name` (up to 50 characters), `main_url`, `created_at`. A user cannot have two with the same name |
+| `Competitor` | `id`, `user_id`, `name` (up to 50 characters), `main_url`, `discovery_status`, `discovery_attempts`, `created_at`. A user cannot have two with the same name |
 | `CompetitorSource` | `id`, `competitor_id`, `url`, `source_type`, `last_scraped_at`, `created_at` |
 
 `source_type` can be `website`, `social`, `news` or `review`; discovery records `website`.
@@ -119,8 +130,8 @@ All routes need an access token (see [01-identity](01-identity.md)), sent as
 | Method and path | Body or query | Returns |
 |---|---|---|
 | `GET /api/v1/competitors` | `limit` (1 to 100, default 20), `offset` | A page of competitors, oldest first, with `meta` giving `total`, `limit` and `offset` |
-| `POST /api/v1/competitors` | `name`, `main_url` | 201 with the competitor and its pages in `sources` |
-| `GET /api/v1/competitors/{competitor_id}` | | The competitor with `sources` |
+| `POST /api/v1/competitors` | `name`, `main_url` | 201 with the competitor, `discovery_status` and an empty `sources` |
+| `GET /api/v1/competitors/{competitor_id}` | | The competitor with `discovery_status` and `sources` |
 | `PATCH /api/v1/competitors/{competitor_id}` | `name` and/or `main_url` | The updated competitor |
 | `DELETE /api/v1/competitors/{competitor_id}` | | 204, no body |
 
@@ -132,7 +143,6 @@ The list does not include pages; view one competitor to see them.
 | `competitor_already_exists` | 409 | This user already has that name |
 | `unsafe_url` | 422 | The address is not a public website, or cannot be resolved |
 | `validation_error` | 422 | A field is missing, blank, null or malformed |
-| `source_discovery_failed` | 500 | No pages at all; not expected, since guessed paths are the last step |
 
 ## Security
 
@@ -158,19 +168,20 @@ nothing.
 | A listed page points to a private address | It is dropped and the next best takes its place |
 | Only excluded pages are listed | The next step is tried |
 | Names differing only in capital letters | Both are accepted |
+| The queue is down when a competitor is added | It is saved, with discovery `failed` |
+| The same discovery message arrives twice | The pages are saved once |
 
 ## Known gaps
 
-- **Large sites.** Twenty seconds reads only part of a very large site. On one real site the plain
-  English pricing page was sometimes missed in favour of its British copy.
+- **Large sites.** A very large site may still be read only in part. With the earlier 20-second limit,
+  the plain English pricing page of one real site was sometimes missed in favour of its British copy.
+- **Failed discovery** can only be retried by deleting the competitor and adding it again.
 - **`llms.txt` links** written in the usual Markdown form are not read, only bare addresses. The file
   also has no size limit.
 - **`robots.txt`** is used here to find sitemaps; its rules are applied later, when research reads
   pages, not when they are saved.
 - **Guessed pages are not checked,** so a saved page may not exist.
 - **Changing the address** keeps the old pages.
-- **Waiting time.** Adding a competitor can take up to about 20 seconds until spec 004 moves discovery
-  to the background.
 - Ranking relies on English words in addresses.
 
 ## Status

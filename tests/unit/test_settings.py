@@ -36,3 +36,38 @@ def test_create_redis_accepts_tls_url():
     client = create_redis("rediss://default:secret@example.upstash.io:6379")
 
     assert client.connection_pool.connection_class.__name__ == "SSLConnection"
+
+
+@pytest.mark.parametrize(
+    "environment, expected", [("local", "celery"), ("production", "qstash")]
+)
+def test_settings_job_queue_follows_the_environment(monkeypatch, environment, expected):
+    monkeypatch.delenv("JOB_QUEUE", raising=False)
+    monkeypatch.setenv("ENVIRONMENT", environment)
+
+    assert Settings(_env_file=None).JOB_QUEUE == expected
+
+
+def test_settings_production_refuses_celery(monkeypatch):
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("JOB_QUEUE", "celery")
+
+    with pytest.raises(ValidationError, match="QStash"):
+        Settings(_env_file=None)
+
+
+@pytest.mark.parametrize(
+    "missing",
+    [
+        "QSTASH_TOKEN",
+        "QSTASH_CURRENT_SIGNING_KEY",
+        "QSTASH_NEXT_SIGNING_KEY",
+        "JOBS_BASE_URL",
+    ],
+)
+def test_settings_qstash_needs_all_its_values(monkeypatch, missing):
+    monkeypatch.setenv("JOB_QUEUE", "qstash")
+    monkeypatch.setenv(missing, "")
+
+    with pytest.raises(ValidationError, match=missing):
+        Settings(_env_file=None)

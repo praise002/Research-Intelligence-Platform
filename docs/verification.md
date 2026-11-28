@@ -1,116 +1,112 @@
 # Verification Report
 
-**Scope:** all uncommitted changes (spec 003, slices 003.1-003.9). Slices of specs 001 and 002 are already committed: their tests were run, but their criteria were not re-audited one by one
-**Date:** 2026-11-28
-**Blockers:** 0 (1 found and fixed)
-**Major:** 1 open (2 found and fixed)
-**Minor:** 8 open (1 fixed)
-**Verdict:** PASS after fixes (first pass: FAIL on finding 1)
-**Not verified:** Vercel, Neon and Upstash; CI on GitHub; a dependency audit (no tool installed); real Google sign-in; email delivery; the changed relevance prompt and similar-query threshold on a Notion-sized list
+**Scope:** all uncommitted changes (spec 004, slices 004.1-004.5). Earlier specs were run through the test suite but not re-audited
+**Date:** 2026-11-29
+**Blockers:** 0
+**Major:** 0 open (1 found and fixed)
+**Minor:** 8
+**Verdict:** PASS
+**Not verified:** real QStash (publishing, signatures, retry timing); Vercel, Neon and Upstash; CI on GitHub; a dependency audit (no tool installed)
 
 The tests were written in the same session as the code, so this is not an independent review.
 
 ## Fixed in this run
 
-Each fix has a test that failed first.
-
-| # | Fix | Proof |
-|---|---|---|
-| 1 | Text is cut to 20,000 characters before any pattern runs, and the email and handle patterns are bounded | `test_redact_pii_stays_fast_on_a_long_unbroken_run`, `test_run_all_input_guards_stays_fast_on_a_huge_page`; 3,000,000 characters now take 1.19s in `redact_pii` alone |
-| 2 | An unreadable search reply becomes `ServiceError` | `test_search_unreadable_reply_raises_service_error` |
-| 3 | A source that cannot be summarised is dropped with a warning; the run fails only if none can be | `test_run_research_source_that_cannot_be_summarised_is_dropped`, `test_run_research_no_source_summarised_fails` |
-| 5 | A malformed address scores as weak | `test_credibility_malformed_address_is_weak` |
-
-No real paid run was made after these fixes.
+Finding 1 was fixed at the user's request: a failed save now counts as a failed attempt, and unpaired
+surrogates are removed from saved state as NUL is. Both tests failed first:
+`test_run_step_that_cannot_be_saved_fails_the_job_after_its_attempts` and
+`test_state_to_json_drops_characters_the_database_refuses`. No real paid run was made after the fix.
 
 ## Findings
 
-Findings as first reported; 1, 2, 3 and 5 are fixed (above).
+Findings as first reported; 1 is fixed.
 
 | # | Severity | Location | Finding | Why it matters | Remediation |
 |---|---|---|---|---|---|
-| 1 | blocker | `agent/input_guards.py` `redact_pii` | The email pattern slows with the square of the length of an unbroken run of letters or dots: 20,000 characters took 1.2s and 80,000 took 16.7s (reproduced). Fetched pages can be up to 3 MB, and the guards run before text is cut to 15,000 characters | One hostile or odd page can stall the whole process for a very long time. Spec 003 is what feeds web pages to this pattern | Cut text to a safe length before any pattern runs, and bound the pattern's repeats; add a timing test |
-| 2 | major | `providers/serper_client.py` `search` | A 200 reply that is not JSON raises `JSONDecodeError`, which nothing catches (reproduced) | A failing search ends the whole run, against AC-PIP-2 | Turn parse and shape errors into `ServiceError` |
-| 3 | major | `agent/nodes.py` `summarise_sources` | If one source cannot be summarised, the whole run fails (reproduced with a fake) | One refused page throws away a paid run | Drop that source with a warning; fail only if none can be summarised |
-| 4 | major | `requirements/base.txt` (open since the last report, now larger) | Unused large packages remain, and spec 003 added more. About 460 MB was measured for eight unused ones; Vercel's Python limit is 500 MB | Deployment is likely to fail on size (total not measured) | Trim in 007.5 |
-| 5 | minor | `agent/scoring.py` `_host` | A malformed address such as `http://[abc` raises `ValueError` (reproduced) | A bad search result could end a run | Treat it as a weak source |
-| 6 | minor | `research/service.py` `research` | No ownership check. Only a developer command calls it today | A route in spec 004 could expose another user's competitor | Check the owner and return 404 (noted in spec 004) |
-| 7 | minor | `agent/citations.py` | Any bracketed number is read as a citation, so text such as `[2025]` would be removed (read, not reproduced) | Rare loss of text | Limit the pattern to small numbers |
-| 8 | minor | `docs/features/` | Slice 003.3 is ticked, but its `02-competitors.md` update and the index are not written | The checklist claims more than exists | Write them in 002.7 |
-| 9 | minor | `providers/page_extractor.py` | Redirects followed by Firecrawl are not checked against `robots.txt` (read) | A disallowed page could be read through the backup | Discard results whose final address is not allowed |
-| 10 | minor | `competitors/discovery.py` `_from_llms_txt` (open since the last report) | No response size limit; every line is now ranked | A hostile site can use much memory | Stream with a cap |
-| 11 | minor | `competitors/service.py`, `auth/service.py` (open since the last report) | DNS lookup without a time limit; duplicate first sign-ins and `email_verified` not handled | Slow or rare failures | As in the last report |
-| 12 | minor | existing migration, `scripts/smoke_token.py` (open since the last report) | Enum types survive a full downgrade; smoke users are left behind | Local housekeeping | As in the last report |
-| 13 | minor | `docs/DESIGN_SPEC.md`, `config.py` | The design still names Gemini as evaluator; `GEMINI_API_KEY` is required though no role uses it | Confusing setup | Update the text; make the key optional |
+| 1 | major | `research/runner.py` `run_step` (save after a step) | An error while saving a finished step is not recorded: the lease stays, later deliveries are told it is busy, and the queue's deliveries run out. Reproduced with text the database refuses (a lone surrogate from a fake model): after 6 deliveries the job is still `running`, 3 attempts used | AC-JOB-5: a step that keeps failing must mark the job failed. The user sees a job running for ever, and each attempt pays for the model calls | Handle a failed save like a failed step (release the lease, fail on the last attempt); clean unstorable characters as NUL is cleaned |
+| 2 | minor | `providers/qstash_client.py` | Not confirmed that QStash honours `Retry-After` when `Upstash-Retry-Delay` is also set. If not, retries during another delivery's 300-second lease are used up in about 3 minutes | A job could stay `running` in production | Confirm against real QStash before hosting (007.7) |
+| 3 | minor | `research/runner.py`, `research/service.py` | Nothing sweeps jobs left pending or running when the queue gives up, or a process dies between saving a job and queuing it | Rare stuck jobs | Add a sweep with scheduled jobs (006) or operations (007) |
+| 4 | minor | `research/dedup.py` | A retried gather step compares with vectors kept by the failed attempt, so a source can be dropped as a repeat of one the retry did not collect (read) | Rarely one source fewer | Clear the run's vectors when a step is retried |
+| 5 | minor | `jobs/dependencies.py` | No test builds the real dispatcher behind the signed endpoints, or chooses the QStash queue | Wiring errors would show only in production | Add one end-to-end signed-call test |
+| 6 | minor | `research/service.py` `trigger` | A run is counted before the job is saved and queued, so a failed request still uses one | A user can lose runs during an outage | Give the run back on failure |
+| 7 | minor | `competitors/service.py` | A failed discovery cannot be requested again, and research asked for during discovery starts without saved pages | Delete and re-add is the only retry | Add a rediscover route |
+| 8 | minor | `docs/DESIGN_SPEC.md` last line | A shell command has been appended to the document (not part of spec 004) | Stray text | Remove it |
+| 9 | minor | `compose.yaml` worker | The development worker runs as root and does not reload on code changes | Local only | Set a user; documented restart |
 
-Fixed since the last report: model parameters for GPT-5 models (confirmed with real calls).
+Known and unchanged: unused large packages against Vercel's size limit (007.5); relevance of sources (007.3; the real run included a careers page and an unrelated company).
 
-Quality questions that are not code defects are listed as E-1 to E-16 in
-[spec 007](specs/007-operate.md).
+## Security (OWASP categories touched)
+
+| Category | Result |
+|---|---|
+| A01 Access control | Another user's competitor and job are 404; job endpoints refuse unsigned and forged calls (tests and HTTP probe) |
+| A02, secrets | Pattern scan of changed and untracked files: three hits, all dummy connection strings in `tests/unit/test_settings.py` (lines 17, 28, 36) |
+| A04 Insecure design | Daily limit holds under 15 concurrent calls; one report per job (unique constraint and lease) |
+| A05 Misconfiguration | Production refuses Celery and refuses to start without QStash values |
+| A07, signatures | HS256 only; issuer, expiry, address and body checked; no keys means every call is refused |
+| A08 Migrations | Two new migrations; upgrade, downgrade twice, upgrade again and `alembic check` pass on an empty database |
+| A09 Logging | No tokens logged. Local environment still logs SQL values, including report text (existing) |
+| A10 SSRF | Discovery moved to a job and keeps the safe transports; the address is still checked in the request |
 
 ## Requirement map
 
-| ID | Test that proves it | Status |
-|---|---|---|
-| AC-PIP-1 | `test_run_research_with_fakes_returns_complete_report` | verified |
-| AC-PIP-2 | failing search, page and community tests in `test_graph.py`, unreadable-reply test | verified |
-| AC-PIP-3 | `test_run_research_guards_fetched_text_before_any_model`, `test_input_guards.py` | verified for the tested patterns |
-| AC-PIP-4 | `test_unique_near_identical_sources_count_once`, `test_search_repeated_query_makes_no_external_call` | verified (test vectors, not real embeddings) |
-| AC-PIP-5 | `test_run_research_too_few_sources_searches_again_until_the_limit`, `test_run_research_low_score_stops_at_the_limit_and_warns` | verified |
-| AC-PIP-6 | `test_run_research_removes_citations_without_a_source`; citations of two real reports checked | verified |
-| AC-PIP-7 | two real runs on 2026-11-28 with cost shown (6.6 and 6.8 US cents) and a trace | verified by hand |
-| AC-PIP-8 | `test_discover_long_sitemap_keeps_useful_pages_listed_late`, `test_discover_leaves_out_pages_without_intelligence`; smoke test on a real site | verified |
-| AC-PIP-9 | `test_run_research_unrelated_sources_are_dropped` | verified |
-| AC-PIP-10 | `test_run_research_collects_saved_pages_even_when_search_finds_nothing`; second real run | verified |
-| R-PIP-10 | `test_usage_and_tracing.py`, real traces | verified |
-
-No test reaches an external service (the test setup refuses outside connections). No secrets matched
-the key patterns in 81 changed and new files. Skill folders and `remove.py` were not reviewed and are
-not part of the commit.
+| ID | Requirement | Test that proves it | Status |
+|---|---|---|---|
+| AC-JOB-1 | 202 with job ID; another's competitor 404 | `test_trigger_owned_competitor_returns_pending_job`, `test_trigger_competitor_not_owned_returns_404_and_costs_nothing` | verified |
+| AC-JOB-2 | Limit gives 429, also concurrently | `test_trigger_after_daily_limit_returns_429`, `test_trigger_concurrent_calls_stop_at_daily_limit` | verified |
+| AC-JOB-3 | Bad or missing signature is 401, runs nothing | `test_job_endpoint_bad_signature_returns_401_and_runs_nothing`, `..._without_signing_keys_refuses_every_call` | verified with self-made signatures |
+| AC-JOB-4 | Delivering a step twice creates one report | `test_run_step_every_delivery_repeated_creates_one_report`, `test_run_step_delivered_twice_at_once_runs_once` | verified |
+| AC-JOB-5 | A step that keeps failing marks the job failed | `test_run_step_that_keeps_failing_fails_the_job_after_its_attempts`, `test_run_step_that_cannot_be_saved_fails_the_job_after_its_attempts` | verified |
+| AC-JOB-6 | Adding returns without waiting for discovery | `test_add_competitor_queues_discovery_and_does_not_wait` | verified |
+| AC-JOB-7 | A full run works locally through Celery | `test_celery_worker_runs_a_job_to_its_report`; one real run: 123s, 8 messages, one report | verified |
+| R-JOB-4 | Steps finish within 300s | `test_run_step_over_its_time_limit_is_a_failed_attempt`; longest real step about 31s | verified locally |
+| R-JOB-6 | Status moves and can be read | `test_run_step_whole_job_saves_one_report`, `test_list_jobs_returns_only_own_newest_first` | verified |
+| AC-STB-14 (revised) | No Tavily or Apify; Celery only for development | `test_no_references_to_removed_services`, `test_celery_is_not_needed_in_production` | verified |
 
 ## Commands run
 
-After the fixes:
+After the fix:
 
 ```
 $ venv/bin/pytest -q
-469 passed in 35.82s
+552 passed in 52.01s
 
-$ venv/bin/ruff check src tests ; bash scripts/lint.sh
+$ bash scripts/lint.sh
 All checks passed!
-155 files already formatted
-
-$ python scripts/smoke.py
-15 OK lines, 0 failure(s)
-
-probes
-redact_pii: 80,000 characters 0.02s; 3,000,000 characters 1.19s
-serper non-JSON 200 raises: ServiceError
-one failed summary: run completed
+179 files already formatted
 ```
 
-First pass, before the fixes:
+Before the fix:
 
 ```
 $ venv/bin/pytest -q
-451 passed in 32.56s
+........................................................................ [ 78%]
+........................................................................ [ 91%]
+...............................................                          [100%]
+551 passed in 82.87s (0:01:22)
 
 $ venv/bin/ruff check src tests
 All checks passed!
 
 $ bash scripts/lint.sh
 All checks passed!
-155 files already formatted
+179 files already formatted
 
-$ alembic upgrade head, check, downgrade -1, upgrade head, check   (throwaway database)
-every command exit 0; No new upgrade operations detected.
+$ BASE_URL=http://localhost:8020 venv/bin/python scripts/smoke.py   # without SMOKE_RESEARCH
+0 failure(s)   (19 checks)
 
-$ python scripts/smoke.py   (local development stack)
-15 OK lines, 0 failure(s)
+HTTP probe, two users
+other user trigger 404 not_found
+anonymous trigger 401
+anonymous jobs 401
+bad id 422
+forged discovery 401
+other user's real job 404
+cleanup 204
 
-probes
-redact_pii: 20,000 letters 1.20s; 80,000 letters 16.74s
-serper non-JSON 200 raises: JSONDecodeError
-one failed summary: whole run fails
-credibility("http://[abc"): ValueError
+Real run (approved, spends credits), through the local worker
+discovery ready 10
+trigger 202
+finished completed after 123s
+8 steps, one rewrite, 15 sources, about $0.066 in model calls, 1 report, no checkpoint left
 ```

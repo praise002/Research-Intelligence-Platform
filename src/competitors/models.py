@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Optional
 from sqlalchemy import UniqueConstraint
 from sqlmodel import Column, DateTime, Field, Relationship, func
 
-from src.competitors.enums import SourceType
+from src.competitors.enums import DiscoveryStatus, SourceType
 from src.db.base import SQLModel
 
 if TYPE_CHECKING:
@@ -34,6 +34,9 @@ class Competitor(SQLModel, table=True):
     main_url: str = Field(
         min_length=1
     )  # e.g. "grey.com" — provided by user at onboarding
+
+    discovery_status: DiscoveryStatus = Field(default=DiscoveryStatus.pending)
+    discovery_attempts: int = 0  # deliveries that started discovery
 
     competitor_sources: list["CompetitorSource"] | None = Relationship(
         back_populates="competitor",
