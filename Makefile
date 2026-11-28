@@ -1,83 +1,53 @@
-ifneq (,$(wildcard ./.env))
-include .env
-export 
-ENV_FILE_PARAM = --env-file .env
-
-endif
-
-up_build:
-	docker compose -f compose.yaml up --build 
+.PHONY: up up_build up_d down logs serv venv reqn mmig mig tests lint format smoke random_s ngrok
 
 up:
-	docker compose up 
+	docker compose up
+
+up_build:
+	docker compose up --build
 
 up_d:
-	docker compose up -d
-
-up_f:
-	docker compose -f compose.yaml up 
+	docker compose up --build -d
 
 watch:
-	docker compose -f compose.yaml watch 
+	docker compose watch
 
 down:
 	docker compose down
 
-down_f:
-	docker compose -f compose.yaml down
-
-show_logs:
-	docker compose logs
+logs:
+	docker compose logs -f api
 
 serv:
 	uvicorn src.main:app --reload
 
-create_env:
+venv:
 	python3.12 -m venv venv
 
 reqn:
 	pip install -r requirements/dev.txt
 
-ureqn:
-	pip freeze > requirements/dev.txt
+mmig:
+	alembic revision --autogenerate -m "$(message)"
 
-alembic_init:
-	alembic init -t async migrations
-
-mmig: 
-	if [ -z "$(message)" ]; then \
-		alembic revision --autogenerate; \
-	else \
-		alembic revision --autogenerate -m "$(message)"; \
-	fi
-
-mmig_auto:
-	alembic revision --autogenerate
-	
 mig:
 	alembic upgrade head
 
 tests:
-# 	pytest --disable-warnings -vv -x -s
-	pytest tests/ -v -s
+	pytest
 
-mjml:
-	bash scripts/build-mjml.sh
+lint:
+	bash scripts/lint.sh
+
+format:
+	bash scripts/format.sh
+
+# Needs the app running and SMOKE_TOKEN set (see scripts/smoke_token.py)
+smoke:
+	python scripts/smoke.py
 
 random_s:
 	python3 -c "import secrets; print(secrets.token_urlsafe(32))"
 
 ngrok:
-	ngrok http 7000
-
-celery:
-	celery -A src.app_name.celery_config.celery_app worker --loglevel=info --concurrency=3
-
-celery-beat:
-	celery -A src.app_name.celery_config.celery_app beat --loglevel=info
-
-redis:
-	docker run --name redis -p 6379:6379 redis
-
-redis_d:
-	docker run -d --name redis -p 6379:6379 redis
+	ngrok http 8020

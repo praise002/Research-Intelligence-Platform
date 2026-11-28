@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements/*.txt
+      - run: pip install -r requirements/dev.txt
+      - run: bash scripts/lint.sh
+      - run: pytest
+
+  # Vercel does not run migrations. Add the DATABASE_URL repository secret
+  # (Neon's connection string) to apply them when main changes.
+  migrate:
+    needs: test
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      # Required by the settings module; migrations do not use them.
+      SECRET_KEY: ci
+      FRONTEND_CALLBACK_URL: http://localhost
+      OPENAI_API_KEY: ci
+      GEMINI_API_KEY: ci
+      SERPER_API_KEY: ci
+      RESEND_API_KEY: ci
+      RESEND_FROM_EMAIL: ci@example.com
+      JWT_SECRET: ci
+      JWT_ALGORITHM: HS256
+      MAIL_USERNAME: ci
+      MAIL_PASSWORD: ci
+      MAIL_FROM: ci@example.com
+      MAIL_FROM_NAME: ci
+      MAIL_SERVER: localhost
+      MAIL_PORT: "25"
+      GOOGLE_CLIENT_ID: ci
+      GOOGLE_CLIENT_SECRET: ci
+      GOOGLE_REDIRECT_URI: http://localhost
+    steps:
+      - uses: actions/checkout@v4
+        if: env.DATABASE_URL != ''
+      - uses: actions/setup-python@v5
+        if: env.DATABASE_URL != ''
+        with:
+          python-version: "3.12"
+      - if: env.DATABASE_URL != ''
+        run: pip install -r requirements/base.txt && sh scripts/migrate.sh

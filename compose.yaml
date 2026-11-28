@@ -64,9 +64,9 @@ services:
 
   redis:
     image: redis:7-alpine
-    container_name: redis_dev
+    container_name: redis_reve_dev
     ports:
-      - "6380:6379"  # HOST_PORT:CONTAINER_PORT
+      - "6385:6379"  # HOST_PORT:CONTAINER_PORT
     volumes:
       - redis_data:/data
     healthcheck:
@@ -83,40 +83,6 @@ services:
       - "8090:8080"
     depends_on:
       db:
-        condition: service_healthy
-    restart: unless-stopped
-
-  celery:
-    build:
-      context: .
-      dockerfile: Dockerfile.dev
-    container_name: celery_worker_dev
-    command: celery -A src.celery_config:celery_app worker --loglevel=info
-    volumes:
-      - .:/code
-    env_file:
-      - .env
-    depends_on:
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    restart: unless-stopped
-
-  celery-beat:
-    build:
-      context: .
-      dockerfile: Dockerfile.dev
-    container_name: celery_beat_dev
-    command: celery -A src.celery_config:celery_app beat --loglevel=info
-    volumes:
-      - .:/code
-    env_file:
-      - .env
-    depends_on:
-      db:
-        condition: service_healthy
-      redis:
         condition: service_healthy
     restart: unless-stopped
 
