@@ -1,199 +1,183 @@
+"""
+Shared test setup.
+
+Real Postgres and Redis run in containers. Nothing else may be reached: every
+secret is replaced with a dummy value and outbound connections are refused.
+
+The environment is set in pytest_configure because `src.config` reads it at
+import time, so no `src` module may be imported at the top of this file.
+"""
+
 import os
+import socket
+import subprocess
+import sys
 from collections.abc import AsyncGenerator
-from unittest.mock import AsyncMock, patch
+from pathlib import Path
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-
-# from redis import asyncio as aioredis
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from redis import asyncio as aioredis
+from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
-from sqlmodel import SQLModel
 from sqlmodel.ext.asyncio.session import AsyncSession
 from testcontainers.postgres import PostgresContainer
 from testcontainers.redis import RedisContainer
 
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost"}
 
-# --- POSTGRES CONTAINER (session-scoped: starts once, shared across all tests) ---
-@pytest.fixture(scope="session")
-def postgres_container():
-    with PostgresContainer("postgres:15") as postgres:
-        yield postgres
+# Overrides whatever is in .env, so a developer's real keys are never used.
+TEST_ENV = {
+    "ENVIRONMENT": "test",
+    "SECRET_KEY": "test-secret-key",
+    "FRONTEND_CALLBACK_URL": "http://frontend.test/callback",
+    "FRONTEND_HOST": "http://frontend.test",
+    "BACKEND_CORS_ORIGINS": "",
+    "SENTRY_DSN": "",
+    "LANGCHAIN_TRACING_V2": "false",
+    "LANGCHAIN_API_KEY": "",
+    "OPENROUTER_API_KEY": "test",
+    "OPENAI_API_KEY": "test",
+    "GEMINI_API_KEY": "test",
+    "TAVILY_API_KEY": "test",
+    "SERPER_API_KEY": "test",
+    "APIFY_API_KEY": "test",
+    "RESEND_API_KEY": "test",
+    "RESEND_FROM_EMAIL": "reports@example.com",
+    "JWT_SECRET": "test-jwt-secret-that-is-at-least-32-bytes-long",
+    "JWT_ALGORITHM": "HS256",
+    "MAIL_USERNAME": "test",
+    "MAIL_PASSWORD": "test",
+    "MAIL_FROM": "reports@example.com",
+    "MAIL_FROM_NAME": "Test",
+    "MAIL_SERVER": "localhost",
+    "MAIL_PORT": "1025",
+    "GOOGLE_CLIENT_ID": "test",
+    "GOOGLE_CLIENT_SECRET": "test",
+    "GOOGLE_REDIRECT_URI": "http://testserver/api/v1/auth/google/callback",
+}
+
+_containers: list = []
 
 
-# --- REDIS CONTAINER (session-scoped) ---
-@pytest.fixture(scope="session")
-def redis_container():
-    with RedisContainer("redis:7") as redis:
-        yield redis
+def pytest_configure(config: pytest.Config) -> None:
+    os.environ.update(TEST_ENV)
 
+    postgres = PostgresContainer("postgres:17-alpine", driver="asyncpg")
+    redis = RedisContainer("redis:7-alpine")
+    for container in (postgres, redis):
+        container.start()
+        _containers.append(container)
 
-@pytest.fixture(scope="session", autouse=True)
-def set_test_env(postgres_container, redis_container):
-    """Override env vars so your Config picks up test containers"""
-    sync_url = postgres_container.get_connection_url()
-    async_url = sync_url.replace(
-        "postgresql+psycopg2://",  # testcontainers adds psycopg2 explicitly
-        "postgresql+asyncpg://",
-    )
-    # Fallback in case it's a plain postgresql:// URL
-    if async_url.startswith("postgresql://"):
-        async_url = async_url.replace("postgresql://", "postgresql+asyncpg://", 1)
-
-    os.environ["DATABASE_URL"] = async_url
+    os.environ["DATABASE_URL"] = postgres.get_connection_url()
     os.environ["REDIS_URL"] = (
-        f"redis://{redis_container.get_container_host_ip()}"
-        f":{redis_container.get_exposed_port(6379)}"
+        f"redis://{redis.get_container_host_ip()}:{redis.get_exposed_port(6379)}/0"
     )
-    # os.environ["ENVIRONMENT"] = "test"
-    yield
+
+    # The real migrations build the schema, so a broken migration fails the run.
+    subprocess.run(
+        [sys.executable, "-m", "alembic", "upgrade", "head"],
+        cwd=PROJECT_ROOT,
+        check=True,
+        capture_output=True,
+    )
 
 
-# --- ASYNC ENGINE (session-scoped, built from container URL) ---
-@pytest.fixture(scope="session")
-async def async_engine(postgres_container, set_test_env):
-    host = postgres_container.get_container_host_ip()
-    port = postgres_container.get_exposed_port(5432)
-    user = postgres_container.username
-    password = postgres_container.password
-    db = postgres_container.dbname
+def pytest_unconfigure(config: pytest.Config) -> None:
+    while _containers:
+        _containers.pop().stop()
 
-    async_url = f"postgresql+asyncpg://{user}:{password}@{host}:{port}/{db}"
-    engine = create_async_engine(async_url, echo=True, poolclass=NullPool)
 
-    async with engine.begin() as conn:
-        await conn.run_sync(SQLModel.metadata.create_all)
+@pytest.fixture(autouse=True)
+def block_external_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    real_connect = socket.socket.connect
 
-    yield engine
+    def guarded_connect(sock: socket.socket, address):
+        is_internet = sock.family in (socket.AF_INET, socket.AF_INET6)
+        if is_internet and address[0] not in LOOPBACK_HOSTS:
+            raise RuntimeError(f"Test tried to reach an external host: {address[0]}")
+        return real_connect(sock, address)
 
-    async with engine.begin() as conn:
-        await conn.run_sync(SQLModel.metadata.drop_all)
+    monkeypatch.setattr(socket.socket, "connect", guarded_connect)
 
+
+@pytest.fixture
+async def db_session() -> AsyncGenerator[AsyncSession, None]:
+    """
+    A session inside a transaction that is rolled back after the test.
+    Commits made by the app only release a savepoint, so nothing persists.
+    """
+    from src.config import settings
+
+    engine = create_async_engine(settings.DATABASE_URL, poolclass=NullPool)
+    async with engine.connect() as connection:
+        transaction = await connection.begin()
+        async with AsyncSession(
+            bind=connection,
+            expire_on_commit=False,
+            join_transaction_mode="create_savepoint",
+        ) as session:
+            yield session
+        await transaction.rollback()
     await engine.dispose()
 
 
-# --- DB SESSION (function-scoped: fresh session per test) ---
+@pytest.fixture
+async def redis_client() -> AsyncGenerator[aioredis.Redis, None]:
+    from src.config import settings
+
+    client = aioredis.from_url(settings.REDIS_URL, decode_responses=True)
+    await client.flushdb()
+    yield client
+    await client.flushdb()
+    await client.aclose()
 
 
-@pytest.fixture(scope="function")
-async def db_session(async_engine) -> AsyncGenerator[AsyncSession, None]:
-    async_session = async_sessionmaker(
-        bind=async_engine,
-        class_=AsyncSession,
-        expire_on_commit=False,
-        autoflush=False,
-    )
-    async with async_session() as session:
-        yield session
-        # Clean up committed data after each test
-        await session.rollback()
-        # Truncate all tables to reset state
-        async with async_engine.begin() as conn:
-            await conn.execute(
-                text('TRUNCATE TABLE otp, profile, "user" RESTART IDENTITY CASCADE')
-            )
-
-
-@pytest.fixture(scope="session")
-async def async_client(async_engine, set_test_env) -> AsyncGenerator[AsyncClient, None]:
+@pytest.fixture
+def app(db_session: AsyncSession, redis_client: aioredis.Redis):
+    from src.auth.redis import RedisService
     from src.db.database import get_session
     from src.limiter import limiter
-    from src.main import app
-
-    limiter.enabled = False
-
-    # Override the get_session dependency so the APP uses the SAME engine as tests
-    async def override_get_session() -> AsyncGenerator[AsyncSession, None]:
-        async_session = async_sessionmaker(
-            bind=async_engine,
-            class_=AsyncSession,
-            expire_on_commit=False,
-            autoflush=False,
-        )
-        async with async_session() as session:
-            yield session
-
-    app.dependency_overrides[get_session] = override_get_session
-
-    async with AsyncClient(
-        transport=ASGITransport(app=app),
-        base_url="http://testserver",
-    ) as client:
-        yield client
-
-    limiter.enabled = True  # restore after session
-    app.dependency_overrides.clear()
-
-
-@pytest.fixture(scope="session")
-def app_instance(async_engine, set_test_env):
-    from src.db.database import get_session
-    from src.main import app
+    from src.main import app as fastapi_app
 
     async def override_get_session():
-        async_session = async_sessionmaker(
-            bind=async_engine,
-            class_=AsyncSession,
-            expire_on_commit=False,
-            autoflush=False,
-        )
-        async with async_session() as session:
-            yield session
+        yield db_session
 
-    app.dependency_overrides[get_session] = override_get_session
-    return app  # ← expose the app object directly
+    fastapi_app.dependency_overrides[get_session] = override_get_session
+    # ASGITransport does not run the lifespan that normally sets this.
+    fastapi_app.state.redis = RedisService(redis_client)
+    limiter.enabled = False
 
+    yield fastapi_app
 
-
-# @pytest.fixture(autouse=True)
-# async def setup_redis(app_instance):  # ← use app_instance, not async_client
-#     redis_client = aioredis.from_url(
-#         settings.REDIS_URL, encoding="utf-8", decode_responses=True
-#     )
-#     yield
-#     await redis_client.flushdb()
-#     await redis_client.aclose()
+    limiter.enabled = True
+    fastapi_app.dependency_overrides.clear()
 
 
-# --- REDIS CLIENT (function-scoped: flush after each test) ---
-@pytest.fixture(scope="function")
-def redis_client(redis_container):
-    import redis
-
-    client = redis.Redis(
-        host=redis_container.get_container_host_ip(),
-        port=redis_container.get_exposed_port(6379),
-        decode_responses=True,
-    )
-    yield client
-    client.flushall()  # wipe all data after each test
-
-# Sample data 
-
-    
 @pytest.fixture
-async def test_client():
-    """
-    Async HTTP test client for the FastAPI app.
- 
-    Uses ASGITransport to call the app directly without
-    a real network connection — fast and deterministic.
- 
-    Mocks the PostgreSQL checkpointer and agent initialization.
-    """
-   
-    from src.main import app
-    from src.errors import register_global_error_handlers
+async def client(app) -> AsyncGenerator[AsyncClient, None]:
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://testserver"
+    ) as http_client:
+        yield http_client
 
-    # Register error handlers BEFORE testing
-    register_global_error_handlers(app)
-    
-    # Mock AsyncPostgresSaver.from_conn_string to return our mock
-    with patch("src.main.init_db", new_callable=AsyncMock):
-        
-        async with AsyncClient(
-            transport=ASGITransport(app=app),
-            base_url="http://testserver",
-        ) as client:
-            yield client
+
+@pytest.fixture
+async def current_user(db_session: AsyncSession):
+    from src.auth.models import User
+
+    user = User(first_name="Ada", last_name="Obi", email="ada@example.com")
+    db_session.add(user)
+    await db_session.commit()
+    await db_session.refresh(user)
+    return user
+
+
+@pytest.fixture
+def auth_client(app, client: AsyncClient, current_user) -> AsyncClient:
+    """A client that is already signed in as `current_user`."""
+    from src.auth.dependencies import get_current_user
+
+    app.dependency_overrides[get_current_user] = lambda: current_user
+    return client

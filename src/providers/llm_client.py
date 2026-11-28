@@ -9,16 +9,14 @@ where LangGraph actually needs it.
 Model assignment by role:
   - call_synthesis()        → SYNTHESIS_MODEL       — merges sources, writes report
   - call_evaluator()        → EVALUATOR_MODEL        — grades report (Gemini, avoids self-grading bias)
-  - call_router()           → ROUTER_MODEL           — classifies WF1 / WF2 / WF3
   - call_query_generator()  → QUERY_GENERATOR_MODEL  — generates 3-5 search queries
   - call_summariser()       → QUERY_GENERATOR_MODEL  — summarises one source before synthesis
 
-Structured output (router + query generator) is handled by prompting the
+Structured output (query generator) is handled by prompting the
 model to return JSON and validating with Pydantic — works identically on
 OpenAI and Gemini without using provider-specific structured output APIs.
 """
 
-from typing import Literal
 from pydantic import BaseModel
 from openai import AsyncOpenAI, APIStatusError
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
@@ -34,10 +32,6 @@ GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
 
 
 # Pydantic models for structured outputs
-
-class RouterOutput(BaseModel):
-    workflow: Literal["WF1", "WF2", "WF3"]
-
 
 class QueryGeneratorOutput(BaseModel):
     web: list[str]     # 2 queries — general web search
@@ -176,26 +170,6 @@ class LLMClient:
         )
 
     # Public methods — structured output (Pydantic)
-
-    async def call_router(self, system_prompt: str, job_metadata: str) -> RouterOutput:
-        """
-        Classifies the incoming job as WF1 (scheduled), WF2 (on-demand),
-        or WF3 (alert scan).
-
-        The system prompt in router_v1.yaml must instruct the model to
-        respond ONLY with JSON matching: {"workflow": "WF1" | "WF2" | "WF3"}
-        """
-        raw = await self._call_with_fallback(
-            model=settings.ROUTER_MODEL,
-            system_prompt=system_prompt,
-            user_message=job_metadata,
-            max_tokens=64,
-        )
-        try:
-            return RouterOutput.model_validate_json(raw)
-        except Exception as exc:
-            log.warning("llm.router.parse_failed", raw=raw, error=str(exc))
-            raise AgentError("Router returned unparseable output") from exc
 
     async def call_query_generator(
         self, system_prompt: str, competitor_context: str

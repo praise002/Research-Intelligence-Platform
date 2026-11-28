@@ -1,6 +1,6 @@
 import secrets
 import warnings
-from typing import Annotated, Any, ClassVar, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import AnyUrl, BeforeValidator, HttpUrl, computed_field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -56,7 +56,7 @@ class Settings(BaseSettings):
 
     # ── Redis 
     # Used for both Celery broker and application caching.
-    REDIS_URL: ClassVar[str] = "redis://redis:6379/0"
+    REDIS_URL: str = "redis://redis:6379/0"
 
     # ── LLM APIs (via OpenRouter) 
     # All models accessed through OpenRouter — swap model by changing the string.
@@ -69,7 +69,6 @@ class Settings(BaseSettings):
     # Model assignments — each role uses a different model for cost and quality
     SYNTHESIS_MODEL: str = "anthropic/claude-sonnet-4-6"       # merges sources, writes report
     EVALUATOR_MODEL: str = "google/gemini-2.5-flash"           # grades report (cross-model)
-    ROUTER_MODEL: str = "anthropic/claude-haiku-4-5"           # classifies request type (fast + cheap)
     QUERY_GENERATOR_MODEL: str = "anthropic/claude-haiku-4-5"  # generates search queries
     FALLBACK_MODEL: str = "deepseek/deepseek-chat"             # fallback if primary models fail
 

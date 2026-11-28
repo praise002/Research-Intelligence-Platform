@@ -10,7 +10,7 @@ Cache key format everywhere (Section 2): competitor_name + source_type + date
 from datetime import date
 
 from src.config import settings
-from providers.redis_client import RedisClient
+from src.providers.redis_client import RedisClient
 
 # TTL lookup by source_type — keeps the "which TTL applies to what" decision
 # in exactly one place instead of scattered across every node that caches.

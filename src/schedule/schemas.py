@@ -14,7 +14,7 @@ class ScheduleUpdate(BaseModel):
 
     frequency: ScheduleFrequency | None = None
     day_of_week: str | None = None
-    time: time | None = None
+    scheduled_time: time | None = None
     timezone: str | None = None
     status: ScheduleStatus | None = None  # pause / resume
 
@@ -31,7 +31,7 @@ class ScheduleRead(BaseModel):
     id: UUID
     frequency: ScheduleFrequency
     day_of_week: str | None
-    time: time
+    scheduled_time: time
     timezone: str
     status: ScheduleStatus
     created_at: datetime
