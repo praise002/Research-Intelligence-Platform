@@ -1,22 +1,16 @@
-import enum
 import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING, Optional
 
-from sqlmodel import Column, DateTime, Field, Relationship, SQLModel, func
+from sqlmodel import Column, DateTime, Field, Relationship, func
 
-from src.db.db_naming import metadata
+from src.db.base import SQLModel
+from src.reports.enums import ReportStatus
 
 if TYPE_CHECKING:
     from src.auth.models import User
     from src.competitors.models import Competitor
 
-SQLModel.metadata = metadata
-
-class ReportStatus(str, enum.Enum):
-    pending = "pending"
-    completed = "completed"
-    failed = "failed"
 
 class Report(SQLModel, table=True):
     """
@@ -33,7 +27,9 @@ class Report(SQLModel, table=True):
     # many-side — no cascade kwarg; cascade lives on User.reports
     user: Optional["User"] = Relationship(back_populates="reports")
 
-    competitor_id: uuid.UUID = Field(foreign_key="competitor.id", index=True, ondelete="CASCADE")
+    competitor_id: uuid.UUID = Field(
+        foreign_key="competitor.id", index=True, ondelete="CASCADE"
+    )
     # many-side — no cascade kwarg; cascade lives on Competitor.reports
     competitor: Optional["Competitor"] = Relationship(back_populates="reports")
 
@@ -56,7 +52,10 @@ class Report(SQLModel, table=True):
             nullable=False,
         ),
     )
-    delivered_at: datetime | None = None
+    delivered_at: datetime | None = Field(
+        default=None,
+        sa_type=DateTime(timezone=True),  # type: ignore[call-overload]
+    )
 
 
 class Feedback(SQLModel, table=True):
@@ -66,9 +65,11 @@ class Feedback(SQLModel, table=True):
     """
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    report_id: uuid.UUID = Field(foreign_key="report.id", unique=True, ondelete="CASCADE")
+    report_id: uuid.UUID = Field(
+        foreign_key="report.id", unique=True, ondelete="CASCADE"
+    )
     user_id: uuid.UUID = Field(foreign_key="user.id", index=True, ondelete="CASCADE")
-    rating: int = Field(ge=1, le=5) # 1-5 stars
+    rating: int = Field(ge=1, le=5)  # 1-5 stars
     comment: str | None = None  # optional — "what did we miss?"
 
     report: Optional["Report"] = Relationship(back_populates="feedback")

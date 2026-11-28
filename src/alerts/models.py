@@ -1,23 +1,16 @@
-import enum
 import uuid
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Optional
 
-from sqlmodel import Column, DateTime, Field, Relationship, SQLModel, func
+from sqlmodel import Column, DateTime, Field, Relationship, func
 
-from src.db.db_naming import metadata
+from src.alerts.enums import SignalType
+from src.db.base import SQLModel
 
 if TYPE_CHECKING:
     from src.auth.models import User
     from src.competitors.models import Competitor
 
-SQLModel.metadata = metadata
-
-class SignalType(str, enum.Enum):
-    pricing = "pricing"
-    feature = "feature"
-    news = "news"
-    social = "social"
 
 class Alert(SQLModel, table=True):
     """
@@ -31,12 +24,17 @@ class Alert(SQLModel, table=True):
     user_id: uuid.UUID = Field(foreign_key="user.id", index=True, ondelete="CASCADE")
     user: Optional["User"] = Relationship(back_populates="alerts")
 
-    competitor_id: uuid.UUID = Field(foreign_key="competitor.id", index=True, ondelete="CASCADE")
+    competitor_id: uuid.UUID = Field(
+        foreign_key="competitor.id", index=True, ondelete="CASCADE"
+    )
     competitor: Optional["Competitor"] = Relationship(back_populates="alerts")
 
-    signal_type: SignalType   # "pricing" | "feature" | "news" | "social"
+    signal_type: SignalType  # "pricing" | "feature" | "news" | "social"
     content: str  # short summary of what changed
-    delivered_at: datetime | None = None  # set when the alert email / push is sent
+    delivered_at: datetime | None = Field(
+        default=None,
+        sa_type=DateTime(timezone=True),  # type: ignore[call-overload]
+    )  # set when the alert email / push is sent
     created_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc),
         sa_column=Column(

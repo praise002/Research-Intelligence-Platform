@@ -11,7 +11,7 @@ class AlertSummary(BaseModel):
 
     id: UUID
     signal_type: str
-    content: str 
+    content: str
     delivered_at: datetime | None
     created_at: datetime
     competitor: CompetitorSummary

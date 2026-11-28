@@ -1,20 +1,12 @@
-"""
-GET    /competitors          — list all competitors for current user
-POST   /competitors          — add competitor, triggers sub-URL discovery
-GET    /competitors/{id}     — get one competitor with its sources
-PATCH  /competitors/{id}     — update name or URL
-DELETE /competitors/{id}     — remove competitor and its sources
-"""
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, status
-from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi import APIRouter, Depends, Query, status
+from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.auth.dependencies import get_current_user
 from src.auth.models import User
-from src.competitors.dependencies import get_competitor_repository, valid_competitor_id
+from src.competitors.dependencies import get_competitor_service, valid_competitor_id
 from src.competitors.models import Competitor
-from src.competitors.repository import CompetitorRepository, CompetitorSourceRepository
 from src.competitors.schemas import (
     CompetitorCreate,
     CompetitorRead,
@@ -23,106 +15,128 @@ from src.competitors.schemas import (
 )
 from src.competitors.service import CompetitorService
 from src.db.database import get_session
-from src.schemas import ErrorResponse, ValidationErrorResponse
+from src.schemas import (
+    ApiResponse,
+    ErrorResponse,
+    PageMeta,
+    PageParams,
+    PaginatedResponse,
+    ValidationErrorResponse,
+)
 
 router = APIRouter()
 
+CurrentUser = Annotated[User, Depends(get_current_user)]
+Session = Annotated[AsyncSession, Depends(get_session)]
+Service = Annotated[CompetitorService, Depends(get_competitor_service)]
+Owned = Annotated[Competitor, Depends(valid_competitor_id)]
 
-def get_competitor_service(
-    session: AsyncSession = Depends(get_session),
-) -> CompetitorService:
-    """Wires up CompetitorService with both repositories for the current session."""
-    return CompetitorService(
-        competitor_repo=CompetitorRepository(session),
-        source_repo=CompetitorSourceRepository(session),
-    )
 _auth_errors = {
-    401: {"model": ErrorResponse, "description": "Not authenticated or invalid token"},
+    401: {"model": ErrorResponse, "description": "Not authenticated or invalid token"}
 }
-
-_not_found_errors = {
+_one_errors = {
+    **_auth_errors,
     404: {"model": ErrorResponse, "description": "Competitor not found"},
+    422: {"model": ValidationErrorResponse, "description": "Validation error"},
 }
+_conflict = {409: {"model": ErrorResponse, "description": "Name already used"}}
 
-@router.get("", response_model=list[CompetitorSummary], responses={**_auth_errors},)
+
+@router.get(
+    "",
+    response_model=PaginatedResponse[CompetitorSummary],
+    summary="List competitors",
+    description="Competitors of the signed-in user, oldest first.",
+    responses=_auth_errors,
+)
 async def list_competitors(
-    current_user: Annotated[User, Depends(get_current_user)],
-    repo: Annotated[CompetitorRepository, Depends(get_competitor_repository)],
-) -> list[Competitor]:
-    """
-    Returns all competitors belonging to the authenticated user.
-    """
-    return await repo.get_all_by_user(current_user.id)
+    params: Annotated[PageParams, Query()],
+    current_user: CurrentUser,
+    session: Session,
+    service: Service,
+) -> PaginatedResponse[CompetitorSummary]:
+    items, total = await service.list_competitors(
+        current_user.id, params.limit, params.offset, session
+    )
+    return PaginatedResponse(
+        message="Competitors retrieved",
+        data=[CompetitorSummary.model_validate(item) for item in items],
+        meta=PageMeta(total=total, limit=params.limit, offset=params.offset),
+    )
 
-@router.post("", response_model=CompetitorRead, status_code=status.HTTP_201_CREATED, responses={
-        401: {"model": ErrorResponse, "description": "Not authenticated"},
-        409: {"model": ErrorResponse, "description": "Competitor already exists"},
-        422: {"model": ValidationErrorResponse, "description": "Validation error"},  # ← correct shape
-        500: {"model": ErrorResponse, "description": "URL discovery failed"},
-    })
+
+@router.post(
+    "",
+    response_model=ApiResponse[CompetitorRead],
+    status_code=status.HTTP_201_CREATED,
+    summary="Add a competitor",
+    description=(
+        "Discovers the site's key pages, then saves the competitor. The address "
+        "must be a public website."
+    ),
+    responses={
+        **_auth_errors,
+        **_conflict,
+        422: {
+            "model": ValidationErrorResponse,
+            "description": "Validation error or unsafe URL",
+        },
+        500: {"model": ErrorResponse, "description": "Page discovery failed"},
+    },
+)
 async def add_competitor(
     body: CompetitorCreate,
-    current_user: Annotated[User, Depends(get_current_user)],
-    service: Annotated[CompetitorService, Depends(get_competitor_service)],
-) -> Competitor:
-    """
-        Add a new competitor for the authenticated user.
-
-        Immediately runs sub-URL discovery so the competitor has sources
-        ready before its first research run.
-
-        Raises:
-            CompetitorAlreadyExists (409): a competitor with this name
-            already exists for the current user.
-    """
-    return await service.add_competitor(
-        user_id=current_user.id,
-        name=body.name,
-        main_url=body.main_url,
+    current_user: CurrentUser,
+    session: Session,
+    service: Service,
+) -> ApiResponse[CompetitorRead]:
+    competitor = await service.add_competitor(
+        current_user.id, body.name, body.main_url, session
+    )
+    return ApiResponse(
+        message="Competitor added", data=CompetitorRead.model_validate(competitor)
     )
 
 
-@router.get("/{competitor_id}", response_model=CompetitorRead, responses={
-        **_auth_errors,
-        **_not_found_errors,
-        422: {"model": ErrorResponse, "description": "Invalid UUID format"},
-    },)
-async def get_competitor(
-    competitor: Annotated[Competitor, Depends(valid_competitor_id)],
-):
-    """
-    Returns one competitor with its full list of discovered sources.
-    """
-    return competitor
+@router.get(
+    "/{competitor_id}",
+    response_model=ApiResponse[CompetitorRead],
+    summary="Get a competitor",
+    description="One competitor with its discovered pages.",
+    responses=_one_errors,
+)
+async def get_competitor(competitor: Owned) -> ApiResponse[CompetitorRead]:
+    return ApiResponse(
+        message="Competitor retrieved", data=CompetitorRead.model_validate(competitor)
+    )
 
 
-@router.patch("/{competitor_id}", response_model=CompetitorRead, responses={
-        **_auth_errors,
-        **_not_found_errors,
-        422: {"model": ErrorResponse, "description": "Validation error"},
-    },)
+@router.patch(
+    "/{competitor_id}",
+    response_model=ApiResponse[CompetitorRead],
+    summary="Update a competitor",
+    description="Changes only the fields sent. Pages are not rediscovered.",
+    responses={**_one_errors, **_conflict},
+)
 async def update_competitor(
-    competitor: Annotated[Competitor, Depends(valid_competitor_id)],
-    updates: CompetitorUpdate,
-    service: Annotated[CompetitorService, Depends(get_competitor_service)],
-):
-    """
-    Partial update — only fields included in the request body are changed.
-    Changing main_url does NOT re-trigger sub-URL discovery (post-MVP).
-    """
-    return await service.update_competitor(competitor, updates.model_dump(exclude_unset=True))
+    competitor: Owned, body: CompetitorUpdate, session: Session, service: Service
+) -> ApiResponse[CompetitorRead]:
+    updated = await service.update_competitor(
+        competitor, body.model_dump(exclude_unset=True), session
+    )
+    return ApiResponse(
+        message="Competitor updated", data=CompetitorRead.model_validate(updated)
+    )
 
 
-@router.delete("/{competitor_id}", status_code=status.HTTP_204_NO_CONTENT, responses={
-        **_auth_errors,
-        **_not_found_errors,
-        422: {"model": ErrorResponse, "description": "Validation error"},
-    },)
+@router.delete(
+    "/{competitor_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete a competitor",
+    description="Removes the competitor and everything that depends on it.",
+    responses=_one_errors,
+)
 async def delete_competitor(
-    competitor: Annotated[Competitor, Depends(valid_competitor_id)],
-    service: Annotated[CompetitorService, Depends(get_competitor_service)],
-):
-    """
-    Delete a competitor and all dependent data.
-    """
-    await service.delete_competitor(competitor)
+    competitor: Owned, session: Session, service: Service
+) -> None:
+    await service.delete_competitor(competitor, session)

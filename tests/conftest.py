@@ -16,9 +16,10 @@ from collections.abc import AsyncGenerator
 from pathlib import Path
 
 import pytest
+from fastapi import Depends
 from httpx import ASGITransport, AsyncClient
 from redis import asyncio as aioredis
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 from sqlalchemy.pool import NullPool
 from sqlmodel.ext.asyncio.session import AsyncSession
 from testcontainers.postgres import PostgresContainer
@@ -31,18 +32,17 @@ LOOPBACK_HOSTS = {"127.0.0.1", "::1", "localhost"}
 TEST_ENV = {
     "ENVIRONMENT": "test",
     "SECRET_KEY": "test-secret-key",
+    "ALLOWED_HOSTS": "testserver,localhost,127.0.0.1",
+    "AUTH_RATE_LIMIT_PER_MINUTE": "20",
     "FRONTEND_CALLBACK_URL": "http://frontend.test/callback",
     "FRONTEND_HOST": "http://frontend.test",
     "BACKEND_CORS_ORIGINS": "",
     "SENTRY_DSN": "",
     "LANGCHAIN_TRACING_V2": "false",
     "LANGCHAIN_API_KEY": "",
-    "OPENROUTER_API_KEY": "test",
     "OPENAI_API_KEY": "test",
     "GEMINI_API_KEY": "test",
-    "TAVILY_API_KEY": "test",
     "SERPER_API_KEY": "test",
-    "APIFY_API_KEY": "test",
     "RESEND_API_KEY": "test",
     "RESEND_FROM_EMAIL": "reports@example.com",
     "JWT_SECRET": "test-jwt-secret-that-is-at-least-32-bytes-long",
@@ -62,6 +62,11 @@ _containers: list = []
 
 
 def pytest_configure(config: pytest.Config) -> None:
+    if "src.config" in sys.modules:
+        raise pytest.UsageError(
+            "src.config was imported before the test settings were applied. "
+            "Import `src` inside fixtures in any conftest.py."
+        )
     os.environ.update(TEST_ENV)
 
     postgres = PostgresContainer("postgres:17-alpine", driver="asyncpg")
@@ -103,9 +108,9 @@ def block_external_network(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-async def db_session() -> AsyncGenerator[AsyncSession, None]:
+async def db_connection() -> AsyncGenerator[AsyncConnection, None]:
     """
-    A session inside a transaction that is rolled back after the test.
+    A connection inside a transaction that is rolled back after the test.
     Commits made by the app only release a savepoint, so nothing persists.
     """
     from src.config import settings
@@ -113,14 +118,25 @@ async def db_session() -> AsyncGenerator[AsyncSession, None]:
     engine = create_async_engine(settings.DATABASE_URL, poolclass=NullPool)
     async with engine.connect() as connection:
         transaction = await connection.begin()
-        async with AsyncSession(
-            bind=connection,
-            expire_on_commit=False,
-            join_transaction_mode="create_savepoint",
-        ) as session:
-            yield session
+        yield connection
         await transaction.rollback()
     await engine.dispose()
+
+
+def _savepoint_session(connection: AsyncConnection) -> AsyncSession:
+    return AsyncSession(
+        bind=connection,
+        expire_on_commit=False,
+        join_transaction_mode="create_savepoint",
+    )
+
+
+@pytest.fixture
+async def db_session(
+    db_connection: AsyncConnection,
+) -> AsyncGenerator[AsyncSession, None]:
+    async with _savepoint_session(db_connection) as session:
+        yield session
 
 
 @pytest.fixture
@@ -135,23 +151,23 @@ async def redis_client() -> AsyncGenerator[aioredis.Redis, None]:
 
 
 @pytest.fixture
-def app(db_session: AsyncSession, redis_client: aioredis.Redis):
+def app(db_connection: AsyncConnection, redis_client: aioredis.Redis):
     from src.auth.redis import RedisService
     from src.db.database import get_session
-    from src.limiter import limiter
     from src.main import app as fastapi_app
 
+    # A new session per request, so lazy loading fails here as it would live.
     async def override_get_session():
-        yield db_session
+        async with _savepoint_session(db_connection) as session:
+            yield session
 
     fastapi_app.dependency_overrides[get_session] = override_get_session
-    # ASGITransport does not run the lifespan that normally sets this.
+    # ASGITransport does not run the lifespan that normally sets these.
+    fastapi_app.state.redis_client = redis_client
     fastapi_app.state.redis = RedisService(redis_client)
-    limiter.enabled = False
 
     yield fastapi_app
 
-    limiter.enabled = True
     fastapi_app.dependency_overrides.clear()
 
 
@@ -178,6 +194,14 @@ async def current_user(db_session: AsyncSession):
 def auth_client(app, client: AsyncClient, current_user) -> AsyncClient:
     """A client that is already signed in as `current_user`."""
     from src.auth.dependencies import get_current_user
+    from src.auth.models import User
+    from src.db.database import get_session
 
-    app.dependency_overrides[get_current_user] = lambda: current_user
+    user_id = current_user.id
+
+    # Load the user in the request's own session, as the real dependency does.
+    async def override_current_user(session: AsyncSession = Depends(get_session)):
+        return await session.get(User, user_id)
+
+    app.dependency_overrides[get_current_user] = override_current_user
     return client

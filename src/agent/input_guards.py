@@ -33,16 +33,29 @@ _INJECTION_REGEX = re.compile(
     re.IGNORECASE,
 )
 
-# PII patterns — strips personal contact info from scraped content.
+# PII patterns: personal contact details in fetched content. The phone patterns
+# require a phone-like shape, so dates, prices and volumes survive.
 _EMAIL_REGEX = re.compile(r"[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+")
-_PHONE_REGEX = re.compile(r"\+?[\d\s\-().]{7,15}\d")
+_PHONE_REGEX = re.compile(
+    r"""
+    (?<![\w+])
+    (?:
+        \+\d(?:[\s().-]{0,2}\d){6,14}                    # +234 801 234 5678
+      | (?:\(\d{3}\)\s?|\d{3}[.-])\d{3}[.-]\d{4}          # (415) 555-2671
+      | 0\d{2,3}[\s.-]?\d{3,4}[\s.-]?\d{4}                 # 0801 234 5678
+    )
+    (?!\w)
+    """,
+    re.VERBOSE,
+)
 
 # Quality thresholds
-MAX_CONTENT_CHARS = 15_000   # ~3,750 tokens — truncate anything longer
-MIN_CONTENT_CHARS = 100      # below this, the source has no useful content
+MAX_CONTENT_CHARS = 15_000  # ~3,750 tokens — truncate anything longer
+MIN_CONTENT_CHARS = 100  # below this, the source has no useful content
 
 
 # Individual guard functions
+
 
 def check_prompt_injection(content: str) -> str:
     """
@@ -123,6 +136,7 @@ def check_content_quality(content: str) -> str | None:
 
 
 # Orchestrator — runs all guards on a list of sources
+
 
 def run_all_input_guards(sources: list[Source]) -> list[Source]:
     """

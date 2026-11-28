@@ -1,38 +1,46 @@
 """
-Redis client — does double duty as Celery's message broker AND the
-platform's caching layer.
+Redis connection and cache wrapper. Redis holds the caches, auth sessions and
+rate limits; `lifespan` creates one client and everything shares it.
 
-Three caching levels share this one client, distinguished only by TTL:
-  - semantic cache   → SEMANTIC_CACHE_TTL (24h) — query embedding + result
-  - news/social cache → NEWS_CACHE_TTL (24h)     — changes daily
-  - website cache     → WEBSITE_CACHE_TTL (7d)    — pricing pages rarely change overnight
-
-Cache key format everywhere: competitor_name + source_type + date
-(see src/utils/cache.py for the key builder).
+Cache key format: competitor_name + source_type + date (see src/utils/cache.py).
 """
 
 import json
 from typing import Any
 
-import redis.asyncio as redis
+from redis import asyncio as redis
+from redis.asyncio.retry import Retry
+from redis.backoff import ExponentialBackoff
+from redis.exceptions import ConnectionError, RedisError, TimeoutError
 
-from src.config import settings
 from src.custom_logging import get_logger
 from src.exceptions import ServiceError
 
 log = get_logger(__name__)
 
 
-class RedisClient:
-    """Async wrapper around redis.asyncio — get/set/delete/exists with TTL support."""
+def create_redis(url: str) -> redis.Redis:
+    """
+    Accepts redis:// and rediss:// (Upstash). A hosted Redis closes idle
+    connections, so each command checks health and reconnects.
+    """
+    return redis.from_url(
+        url,
+        encoding="utf-8",
+        decode_responses=True,
+        socket_connect_timeout=5,
+        socket_timeout=5,
+        health_check_interval=30,
+        retry=Retry(ExponentialBackoff(), 3),
+        retry_on_error=[ConnectionError, TimeoutError],
+    )
 
-    def __init__(self):
-        self.redis = redis.from_url(
-            settings.REDIS_URL,
-            decode_responses=True,
-            socket_connect_timeout=5,
-            socket_timeout=5,
-        )
+
+class RedisClient:
+    """get/set/delete/exists with JSON values and TTLs."""
+
+    def __init__(self, client: redis.Redis):
+        self.redis = client
 
     async def get(self, key: str) -> Any | None:
         """
@@ -45,7 +53,7 @@ class RedisClient:
             if raw is None:
                 return None
             return json.loads(raw)
-        except redis.RedisError as exc:
+        except RedisError as exc:
             log.warning("redis.get.failed", key=key, error=str(exc))
             return None  # treat as cache miss, don't propagate — caching is an optimisation, not a dependency
 
@@ -63,7 +71,7 @@ class RedisClient:
         try:
             await self.redis.set(key, json.dumps(value), ex=ttl)
             return True
-        except redis.RedisError as exc:
+        except RedisError as exc:
             log.warning("redis.set.failed", key=key, error=str(exc))
             return False  # caching failure should not block the pipeline
 
@@ -72,7 +80,7 @@ class RedisClient:
         try:
             await self.redis.delete(key)
             return True
-        except redis.RedisError as exc:
+        except RedisError as exc:
             log.warning("redis.delete.failed", key=key, error=str(exc))
             return False
 
@@ -80,7 +88,7 @@ class RedisClient:
         """Check if a key exists without fetching its value."""
         try:
             return bool(await self.redis.exists(key))
-        except redis.RedisError as exc:
+        except RedisError as exc:
             log.warning("redis.exists.failed", key=key, error=str(exc))
             return False
 
@@ -100,12 +108,8 @@ class RedisClient:
             if count == 1:
                 await self.redis.expire(key, ttl)
             return count
-        except redis.RedisError as exc:
+        except RedisError as exc:
             log.error("redis.increment.failed", key=key, error=str(exc))
             # Unlike get/set, a rate-limit check failing open is a real risk —
             # raise here so the caller decides whether to fail open or closed.
             raise ServiceError("Rate limit check unavailable") from exc
-
-    async def close(self):
-        """Call during FastAPI/Celery shutdown to close the connection pool."""
-        await self.redis.aclose()

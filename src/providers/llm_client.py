@@ -1,25 +1,23 @@
 """
-LLM client — two AsyncOpenAI instances, one interface.
+LLM client: OpenAI and Gemini through one interface.
 
-OpenAI and Gemini both speak the OpenAI chat completions protocol.
-Gemini exposes it at a different base_url — that's the only difference.
-No LangChain here. LangChain lives in graph.py and the node definitions
-where LangGraph actually needs it.
+Both speak the OpenAI chat completions protocol; Gemini has its own base URL.
+Each role's provider and model come from settings. No LangChain here.
 
-Model assignment by role:
-  - call_synthesis()        → SYNTHESIS_MODEL       — merges sources, writes report
-  - call_evaluator()        → EVALUATOR_MODEL        — grades report (Gemini, avoids self-grading bias)
-  - call_query_generator()  → QUERY_GENERATOR_MODEL  — generates 3-5 search queries
-  - call_summariser()       → QUERY_GENERATOR_MODEL  — summarises one source before synthesis
+  - call_synthesis()        → SYNTHESIS_*        merges sources, writes the report
+  - call_evaluator()        → EVALUATOR_*        grades it, with another provider
+  - call_query_generator()  → QUERY_GENERATOR_*  generates search queries
+  - call_summariser()       → QUERY_GENERATOR_*  summarises one source
 
-Structured output (query generator) is handled by prompting the
-model to return JSON and validating with Pydantic — works identically on
-OpenAI and Gemini without using provider-specific structured output APIs.
+Retries happen here only (the SDK's own are off) and only for failures that can
+pass: connection errors, timeouts, rate limits and server errors. After those
+are exhausted the fallback model is tried. Structured output is requested in the
+prompt and validated with Pydantic.
 """
 
-from pydantic import BaseModel
-from openai import AsyncOpenAI, APIStatusError
-from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
+from openai import APIConnectionError, APIError, APIStatusError, AsyncOpenAI
+from pydantic import BaseModel, ValidationError
+from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
 from src.config import settings
 from src.custom_logging import get_logger
@@ -28,107 +26,87 @@ from src.exceptions import AgentError
 log = get_logger(__name__)
 
 GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
+RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 
-
-
-# Pydantic models for structured outputs
 
 class QueryGeneratorOutput(BaseModel):
-    web: list[str]     # 2 queries — general web search
-    news: list[str]    # 1 query  — news/press
-    social: list[str]  # 2 queries — X, Reddit, LinkedIn
+    web: list[str]  # 2 queries: general web search
+    news: list[str]  # 1 query: news and press
+    social: list[str]  # 2 queries: reviews, Reddit, Hacker News, Bluesky
 
 
-# Retry helper
+def is_retryable(exc: BaseException) -> bool:
+    """A bad request fails the same way again; these may not."""
+    if isinstance(exc, APIConnectionError):  # includes timeouts
+        return True
+    return isinstance(exc, APIStatusError) and exc.status_code in RETRYABLE_STATUS_CODES
 
-def _is_retryable(exc: APIStatusError) -> bool:
-    """Only retry on transient server errors and rate limits. Not on bad requests."""
-    return exc.status_code in {429, 500, 502, 503, 504}
-
-
-# Client
 
 class LLMClient:
-    def __init__(self):
-        self.openai_client = AsyncOpenAI(
-            api_key=settings.OPENAI_API_KEY,
-        )
-        self.gemini_client = AsyncOpenAI(
-            api_key=settings.GEMINI_API_KEY,
-            base_url=GEMINI_BASE_URL,
-        )
+    def __init__(self) -> None:
+        options = {"timeout": settings.LLM_TIMEOUT, "max_retries": 0}
+        self.clients = {
+            "openai": AsyncOpenAI(api_key=settings.OPENAI_API_KEY, **options),
+            "gemini": AsyncOpenAI(
+                api_key=settings.GEMINI_API_KEY, base_url=GEMINI_BASE_URL, **options
+            ),
+        }
 
-    def _client_for(self, model: str) -> AsyncOpenAI:
-        """Pick the right HTTP client based on model name prefix."""
-        if model.startswith("gemini-"):
-            return self.gemini_client
-        return self.openai_client
+    def client_for(self, role: str) -> AsyncOpenAI:
+        """`role` is a settings prefix such as "evaluator"."""
+        return self.clients[getattr(settings, f"{role.upper()}_PROVIDER")]
 
     @retry(
-        stop=stop_after_attempt(3),
-        wait=wait_exponential(multiplier=1, min=1, max=16),  # 1s → 2s → 4s
-        retry=retry_if_exception_type(APIStatusError),
+        stop=stop_after_attempt(settings.LLM_RETRY_COUNT),
+        wait=wait_exponential(
+            multiplier=1,
+            min=settings.LLM_RETRY_MIN_WAIT,
+            max=settings.LLM_RETRY_MAX_WAIT,
+        ),
+        retry=retry_if_exception(is_retryable),
         reraise=True,
     )
     async def _call(
         self,
-        model: str,
+        role: str,
         system_prompt: str,
         user_message: str,
         max_tokens: int,
         temperature: float | None = None,
     ) -> str:
-        """
-        Single LLM call with retry on transient errors.
-        Every public method delegates here — one place to change if the
-        completions interface ever shifts.
-        """
-        client = self._client_for(model)
-        try:
-            response = await client.chat.completions.create(
-                model=model,
-                messages=[
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_message},
-                ],
-                max_tokens=max_tokens,
-                temperature=temperature or settings.TEMPERATURE,
-            )
-            return response.choices[0].message.content or ""
-        except APIStatusError as exc:
-            if not _is_retryable(exc):
-                raise  # 400 bad request, bad prompt — don't waste retries
-            log.warning("llm.call.failed", model=model, status=exc.status_code)
-            raise
+        """One model call, retried on transient errors."""
+        response = await self.client_for(role).chat.completions.create(
+            model=getattr(settings, f"{role.upper()}_MODEL"),
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_message},
+            ],
+            max_tokens=max_tokens,
+            temperature=settings.TEMPERATURE if temperature is None else temperature,
+        )
+        return response.choices[0].message.content or ""
 
     async def _call_with_fallback(
         self,
-        model: str,
+        role: str,
         system_prompt: str,
         user_message: str,
         max_tokens: int,
         temperature: float | None = None,
     ) -> str:
-        """
-        Tries the primary model (with retries via _call). If exhausted,
-        falls back to FALLBACK_MODEL once. If that also fails, raises
-        AgentError — triggers a 503 in the API layer.
-        """
+        """Primary model, then the fallback if the failure was transient."""
+        arguments = (system_prompt, user_message, max_tokens, temperature)
         try:
-            return await self._call(model, system_prompt, user_message, max_tokens, temperature)
-        except Exception as exc:
-            log.error("llm.primary_model.exhausted", model=model, error=str(exc))
-            try:
-                return await self._call(
-                    settings.FALLBACK_MODEL, system_prompt, user_message, max_tokens, temperature
-                )
-            except Exception as fallback_exc:
-                log.error(
-                    "llm.fallback_model.exhausted",
-                    model=settings.FALLBACK_MODEL,
-                    error=str(fallback_exc),
-                )
-                raise AgentError() from fallback_exc
+            return await self._call(role, *arguments)
+        except APIError as exc:
+            log.error("llm.primary_model.failed", role=role, error=str(exc))
+            if not is_retryable(exc):
+                raise AgentError() from exc
+        try:
+            return await self._call("fallback", *arguments)
+        except APIError as exc:
+            log.error("llm.fallback_model.failed", role=role, error=str(exc))
+            raise AgentError() from exc
 
     # Public methods — plain string output
 
@@ -138,7 +116,7 @@ class LLMClient:
         Flagship model — best at handling noisy mixed data across 15+ sources.
         """
         return await self._call_with_fallback(
-            model=settings.SYNTHESIS_MODEL,
+            role="synthesis",
             system_prompt=system_prompt,
             user_message=sources,
             max_tokens=settings.MAX_TOKENS,
@@ -151,7 +129,7 @@ class LLMClient:
         Output is short: a score + brief feedback, not a full report.
         """
         return await self._call_with_fallback(
-            model=settings.EVALUATOR_MODEL,
+            role="evaluator",
             system_prompt=system_prompt,
             user_message=report,
             max_tokens=512,
@@ -163,7 +141,7 @@ class LLMClient:
         so cost matters — uses the same cheap model as router/query generator.
         """
         return await self._call_with_fallback(
-            model=settings.QUERY_GENERATOR_MODEL,
+            role="query_generator",
             system_prompt=system_prompt,
             user_message=source_content,
             max_tokens=settings.MAX_TOKENS_SUMMARY,
@@ -182,18 +160,17 @@ class LLMClient:
         {"web": [...], "news": [...], "social": [...]}
         """
         raw = await self._call_with_fallback(
-            model=settings.QUERY_GENERATOR_MODEL,
+            role="query_generator",
             system_prompt=system_prompt,
             user_message=competitor_context,
             max_tokens=256,
         )
         try:
             return QueryGeneratorOutput.model_validate_json(raw)
-        except Exception as exc:
-            log.warning("llm.query_generator.parse_failed", raw=raw, error=str(exc))
+        except ValidationError as exc:
+            log.warning("llm.query_generator.parse_failed", error=str(exc))
             raise AgentError("Query generator returned unparseable output") from exc
 
-    async def close(self):
-        """Call during FastAPI/Celery shutdown to drain both connection pools."""
-        await self.openai_client.close()
-        await self.gemini_client.close()
+    async def close(self) -> None:
+        for client in self.clients.values():
+            await client.close()

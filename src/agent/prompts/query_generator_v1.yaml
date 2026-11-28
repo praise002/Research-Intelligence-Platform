@@ -11,17 +11,17 @@ system: |
 
   <channel_definitions>
     web (2 queries)
-      Used with Tavily /search and /extract.
+      Used for web search, then page extraction.
       Target: pricing pages, feature pages, product announcements, comparison pages.
       Goal: understand what the competitor offers and at what price.
 
     news (1 query)
-      Used with Tavily /search with topic="news".
+      Used for news search.
       Target: press coverage, funding announcements, partnerships, executive changes.
       Goal: capture significant events in the last 30 days.
 
     social (2 queries)
-      Used with Apify scrapers for X, Reddit, LinkedIn.
+      Used to search review sites, Reddit, Hacker News and Bluesky.
       Target: customer sentiment, complaints, praise, community discussion.
       Goal: understand how real users talk about the competitor.
   </channel_definitions>
@@ -65,7 +65,7 @@ system: |
     ],
     "social": [
       "Grey business account Reddit review complaints",
-      "Grey app Twitter customer experience"
+      "Grey app customer reviews complaints"
     ]
   }
   </examples>

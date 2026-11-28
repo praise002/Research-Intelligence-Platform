@@ -1,7 +1,6 @@
 # ── Web Framework ─────────────────────────────────────────────────────────────
 fastapi==0.137.1
 starlette==1.3.1
-starlette-admin==0.16.1
 uvicorn==0.49.0
 uvloop==0.22.1
 python-multipart==0.0.32
@@ -16,17 +15,6 @@ alembic==1.18.4
 pgvector==0.4.2
 greenlet==3.5.1
 Mako==1.3.12
-
-# ── Task Queue (Celery) ───────────────────────────────────────────────────────
-celery==5.6.3
-celery-sqlalchemy-scheduler==0.3.0
-kombu==5.6.2
-amqp==5.3.1
-billiard==4.2.4
-vine==5.1.0
-click-didyoumean==0.3.1
-click-plugins==1.1.1.2
-click-repl==0.3.0
 
 # ── Redis ─────────────────────────────────────────────────────────────────────
 redis==8.0.0
@@ -77,8 +65,6 @@ instructor==1.15.3
 tiktoken==0.13.0
 
 # ── Data Collection ───────────────────────────────────────────────────────────
-tavily-python==0.7.26
-apify_client==3.0.2
 ultimate-sitemap-parser==1.8.1
 
 # ── HTTP Clients ──────────────────────────────────────────────────────────────
@@ -95,7 +81,6 @@ propcache==0.5.2
 requests==2.34.2
 requests-toolbelt==1.0.0
 urllib3==2.7.0
-impit==0.12.0
 certifi==2026.5.20
 charset-normalizer==3.4.7
 idna==3.18
@@ -125,10 +110,6 @@ prometheus_client==0.25.0
 posthog==7.19.1
 langsmith==0.8.16
 
-# ── Rate Limiting ─────────────────────────────────────────────────────────────
-slowapi==0.1.10
-limits==5.8.0
-
 # ── Retry & Resilience ────────────────────────────────────────────────────────
 tenacity==9.1.4
 backoff==2.2.1
@@ -144,7 +125,6 @@ typer==0.25.1
 orjson==3.11.9
 ormsgpack==1.12.2
 python-dateutil==2.9.0.post0
-python-decouple==3.8
 python-dotenv==1.2.2
 pytz==2026.2
 tzdata==2026.2

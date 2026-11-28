@@ -1,14 +1,43 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    ConfigDict,
+    Field,
+    HttpUrl,
+    field_validator,
+)
 
-from src.competitors.models import SourceType
+from src.competitors.enums import SourceType
 
 
 class CompetitorBase(BaseModel):
     name: str
     main_url: str
+
+
+def _clean_name(value: str) -> str:
+    if not value.strip():
+        raise ValueError("Name cannot be blank")
+    return value.strip()
+
+
+def _clean_url(value: str) -> str:
+    value = value.strip().rstrip("/")
+    if not value:
+        raise ValueError("URL cannot be blank")
+    # Add https:// if no scheme provided so grey.com becomes https://grey.com
+    if not value.startswith(("http://", "https://")):
+        value = f"https://{value}"
+    try:
+        HttpUrl(value)
+    except ValueError as exc:
+        raise ValueError(
+            "Please provide a valid URL e.g. grey.com or https://grey.com"
+        ) from exc
+    return value
 
 
 class CompetitorCreate(BaseModel):
@@ -18,31 +47,33 @@ class CompetitorCreate(BaseModel):
     @field_validator("name")
     @classmethod
     def name_must_not_be_blank(cls, v: str) -> str:
-        if not v.strip():
-            raise ValueError("Name cannot be blank")
-        return v.strip()
+        return _clean_name(v)
 
     @field_validator("main_url")
     @classmethod
     def clean_and_validate_url(cls, v: str) -> str:
-        v = v.strip().rstrip("/")
-        if not v:
-            raise ValueError("URL cannot be blank")
-        # Add https:// if no scheme provided so grey.com becomes https://grey.com
-        if not v.startswith(("http://", "https://")):
-            v = f"https://{v}"
-        # Validate it's actually a URL
-        try:
-            HttpUrl(v)
-        except Exception:
-            raise ValueError("Please provide a valid URL e.g. grey.com or https://grey.com")
-        return v
-
+        return _clean_url(v)
 
 
 class CompetitorUpdate(BaseModel):
-    name: str | None = None
-    main_url: str | None = None
+    """A field may be left out, but not set to null."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=50)
+    main_url: str | None = Field(default=None, min_length=1)
+
+    @field_validator("name")
+    @classmethod
+    def name_must_not_be_blank(cls, v: str | None) -> str:
+        if v is None:
+            raise ValueError("Name cannot be null")
+        return _clean_name(v)
+
+    @field_validator("main_url")
+    @classmethod
+    def clean_and_validate_url(cls, v: str | None) -> str:
+        if v is None:
+            raise ValueError("URL cannot be null")
+        return _clean_url(v)
 
 
 class CompetitorSourceRead(BaseModel):
@@ -76,6 +107,9 @@ class CompetitorRead(CompetitorBase):
 
     id: UUID
     created_at: datetime
-    sources: list[CompetitorSourceRead] 
+    # The model calls this relationship `competitor_sources`.
+    sources: list[CompetitorSourceRead] = Field(
+        validation_alias=AliasChoices("competitor_sources", "sources")
+    )
 
     model_config = ConfigDict(from_attributes=True)

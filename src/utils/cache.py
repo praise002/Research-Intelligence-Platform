@@ -15,14 +15,16 @@ from src.providers.redis_client import RedisClient
 # TTL lookup by source_type — keeps the "which TTL applies to what" decision
 # in exactly one place instead of scattered across every node that caches.
 _TTL_BY_SOURCE_TYPE = {
-    "website": settings.WEBSITE_CACHE_TTL,   # 7 days — pricing pages rarely change overnight
-    "news": settings.NEWS_CACHE_TTL,         # 24 hours — changes daily
-    "social": settings.NEWS_CACHE_TTL,       # 24 hours — same cadence as news
-    "semantic": settings.SEMANTIC_CACHE_TTL, # 24 hours — similar queries return cached result
+    "website": settings.WEBSITE_CACHE_TTL,  # 7 days — pricing pages rarely change overnight
+    "news": settings.NEWS_CACHE_TTL,  # 24 hours — changes daily
+    "social": settings.NEWS_CACHE_TTL,  # 24 hours — same cadence as news
+    "semantic": settings.SEMANTIC_CACHE_TTL,  # 24 hours — similar queries return cached result
 }
 
 
-def build_cache_key(competitor_name: str, source_type: str, as_of: date | None = None) -> str:
+def build_cache_key(
+    competitor_name: str, source_type: str, as_of: date | None = None
+) -> str:
     """
     Builds a consistent cache key: "grey:website:2026-06-19"
 
@@ -40,7 +42,9 @@ async def get_cached(redis_client: RedisClient, key: str):
     return await redis_client.get(key)
 
 
-async def set_cached(redis_client: RedisClient, key: str, value, source_type: str) -> bool:
+async def set_cached(
+    redis_client: RedisClient, key: str, value, source_type: str
+) -> bool:
     """
     Stores a value using the correct TTL for its source_type automatically —
     callers never need to know or pass a TTL number themselves.

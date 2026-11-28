@@ -1,173 +1,134 @@
 """
-Controller / Route Handler Layer
-==================================
-Outermost application layer. Handles incoming HTTP requests and delegates
-to the service layer for all business logic.
-
-Dependency direction: inward only.
-  - Imports from: services, dependencies, domain/schemas, providers, infrastructure
-  - Must NOT be imported by any inner layer
-
-Controllers are deliberately thin — they:
-  1. Extract validated input (via Pydantic schemas or dependency injection)
-  2. Call a single service method per logical operation
-  3. Map the result to an HTTP response
-
-If a controller grows complex logic, move it to the service layer.
+HTTP layer for sign-in. Routes validate input, call one service method and wrap
+the result.
 """
-import logging
+
+from typing import Annotated
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Request, status
 from fastapi.responses import RedirectResponse
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from src.auth import schema_examples as docs
 from src.auth.config import auth_settings
 from src.auth.dependencies import (
-    RefreshTokenBearer,
-    RoleChecker,
+    get_auth_service,
     get_current_user,
+    get_google_user,
     get_redis,
+    valid_refresh_token,
 )
-from src.auth.errors import GoogleAuthenticationFailed
+from src.auth.models import User
 from src.auth.oauth_config import oauth
 from src.auth.redis import RedisService
-from src.auth.schema_examples import (
-    LOGOUT_ALL_RESPONSES,
-    LOGOUT_RESPONSES,
-    REFRESH_TOKEN_RESPONSES,
-)
-from src.auth.schemas import UserCreateOAuth
+from src.auth.schemas import LoginCodeRequest, TokenPairData
 from src.auth.service import AuthService
 from src.config import settings
 from src.db.database import get_session
 from src.mail import send_email_by_type
+from src.rate_limit import rate_limit
+from src.schemas import ApiResponse
 
 router = APIRouter()
+limited = Depends(rate_limit("auth"))
 
-_user_service = AuthService()
-role_checker = RoleChecker(["admin", "user"])
+Service = Annotated[AuthService, Depends(get_auth_service)]
+Redis = Annotated[RedisService, Depends(get_redis)]
 
 
 @router.post(
     "/token/refresh",
-    status_code=status.HTTP_200_OK,
-    description="Refresh an expired access token using a valid refresh token",
-    responses=REFRESH_TOKEN_RESPONSES,  # type: ignore
-    
+    response_model=ApiResponse[TokenPairData],
+    summary="Refresh tokens",
+    description="Exchange a refresh token for a new pair. Each token works once.",
+    responses=docs.REFRESH_TOKEN_RESPONSES,
+    dependencies=[limited],
 )
 async def refresh_token(
-    redis: RedisService = Depends(get_redis),
-    session: AsyncSession = Depends(get_session),
-    token_details: dict = Depends(RefreshTokenBearer()),
-):
-    old_jti = token_details["jti"]
-    user_id = token_details["user"]["user_id"]
+    token_data: Annotated[dict, Depends(valid_refresh_token)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    service: Service,
+    redis: Redis,
+) -> ApiResponse[TokenPairData]:
+    tokens = await service.refresh(token_data, session, redis)
+    return ApiResponse(message="Token refreshed successfully", data=tokens)
 
-    # Rotate: revoke old JTI before issuing a new pair
-    await redis.remove_jti_from_user_sessions(user_id=user_id, jti=old_jti)
-    tokens = await _user_service.create_token_pair(token_details["user"], session, redis)
 
-    return {"status": "success", "message": "Token refreshed successfully", **tokens}
+@router.post(
+    "/token/exchange",
+    response_model=ApiResponse[TokenPairData],
+    summary="Collect tokens after sign-in",
+    description="Trade the one-time code from the sign-in redirect for tokens.",
+    responses=docs.EXCHANGE_RESPONSES,
+    dependencies=[limited],
+)
+async def exchange_login_code(
+    body: LoginCodeRequest, service: Service, redis: Redis
+) -> ApiResponse[TokenPairData]:
+    tokens = await service.exchange_login_code(body.code, redis)
+    return ApiResponse(message="Signed in successfully", data=tokens)
 
 
 @router.post(
     "/logout",
-    status_code=status.HTTP_200_OK,
-    responses=LOGOUT_RESPONSES,  # type: ignore
+    response_model=ApiResponse[None],
+    summary="Sign out of this device",
+    description="Revoke the refresh token sent in the Authorization header.",
+    responses=docs.LOGOUT_RESPONSES,
 )
 async def logout(
-    token_details: dict = Depends(RefreshTokenBearer()),
-    redis: RedisService = Depends(get_redis),
-):
-    await _user_service.revoke_token(
-        user_id=token_details["user"]["user_id"],
-        jti=token_details["jti"],
-        redis=redis
-    )
-    return {"status": "success", "message": "Logged out successfully"}
+    token_data: Annotated[dict, Depends(valid_refresh_token)],
+    service: Service,
+    redis: Redis,
+) -> ApiResponse[None]:
+    await service.revoke_token(token_data["user"]["user_id"], token_data["jti"], redis)
+    return ApiResponse(message="Logged out successfully")
 
 
 @router.post(
     "/logout/all",
-    status_code=status.HTTP_200_OK,
-    responses=LOGOUT_ALL_RESPONSES,  # type: ignore
+    response_model=ApiResponse[None],
+    summary="Sign out everywhere",
+    description="Revoke every refresh token of the signed-in user.",
+    responses=docs.LOGOUT_ALL_RESPONSES,
 )
 async def logout_all(
-    user=Depends(get_current_user),
-    redis: RedisService = Depends(get_redis),
-):
-    await _user_service.revoke_all_tokens(user_id=str(user.id), redis=redis)
-    return {"status": "success", "message": "Logged out of all devices successfully."}
+    user: Annotated[User, Depends(get_current_user)], service: Service, redis: Redis
+) -> ApiResponse[None]:
+    await service.revoke_all_tokens(str(user.id), redis)
+    return ApiResponse(message="Logged out of all devices successfully")
 
-
-# Google OAuth
 
 @router.get(
     "/google",
     status_code=status.HTTP_302_FOUND,
-    description="""
-**Google OAuth Authentication**
-
-Initiates the Google OAuth flow. This endpoint performs a browser redirect —
-it will not work correctly in Swagger UI. To test:
-
-1. Copy the full URL: `http://127.0.0.1:8020/api/v1/auth/google`
-2. Paste it directly into your browser's address bar
-3. After authenticating, you will be redirected back to the callback URL
-    """,
-    responses={302: {"description": "Redirect to Google OAuth authorization page"}},
+    summary="Sign in with Google",
+    description=(
+        "Redirects the browser to Google. Open the URL directly in a browser; "
+        "Swagger UI cannot follow it."
+    ),
+    responses=docs.GOOGLE_RESPONSES,
+    dependencies=[limited],
 )
 async def google_auth(request: Request):
-    return await oauth.google.authorize_redirect(request, auth_settings.GOOGLE_REDIRECT_URI)
+    return await oauth.google.authorize_redirect(
+        request, auth_settings.GOOGLE_REDIRECT_URI
+    )
 
 
-@router.get("/google/callback", include_in_schema=False)
+@router.get("/google/callback", include_in_schema=False, dependencies=[limited])
 async def google_auth_callback(
-    request: Request,
     background_tasks: BackgroundTasks,
-    session: AsyncSession = Depends(get_session),
-    redis: RedisService = Depends(get_redis),
+    profile: Annotated[dict, Depends(get_google_user)],
+    session: Annotated[AsyncSession, Depends(get_session)],
+    service: Service,
+    redis: Redis,
 ):
-    try:
-        token = await oauth.google.authorize_access_token(request)
-        user_info = token.get("userinfo")
-        email = user_info.get("email")
-        AUTH_PROVIDER = "google"
-
-        existing_user = await _user_service.get_user_by_email(email, session)
-
-        if existing_user and existing_user.auth_provider == AUTH_PROVIDER:
-            # Returning OAuth user — log them in
-            tokens = await _user_service.handle_oauth_login(existing_user, session, redis=redis)
-            redirect_url = (
-                f"{settings.FRONTEND_CALLBACK_URL}"
-                f"?access={tokens['access']}&refresh={tokens['refresh']}&is_new=false"
-            )
-            return RedirectResponse(redirect_url)
-
-        # New OAuth user — register them
-        user_create_obj = UserCreateOAuth(
-            first_name=user_info.get("given_name"),
-            last_name=user_info.get("family_name"),
-            email=email,
-            google_id=user_info.get("sub"),
-            auth_provider=AUTH_PROVIDER,
-        )
-
-        new_user, tokens = await _user_service.handle_oauth_register(
-            user_create_obj, session, redis
-        )
-
+    result = await service.sign_in_with_google(profile, session, redis)
+    if result.is_new:
         send_email_by_type(
-            background_tasks, "welcome", new_user.email, new_user.first_name
+            background_tasks, "welcome", result.user.email, result.user.first_name
         )
-
-        redirect_url = (
-            f"{settings.FRONTEND_CALLBACK_URL}"
-            f"?access={tokens['access']}&refresh={tokens['refresh']}&is_new=true"
-        )
-        return RedirectResponse(redirect_url)
-
-    except Exception as e:
-        logging.exception(f"Google authentication failed: {e}")
-        raise GoogleAuthenticationFailed()
+    query = urlencode({"code": result.code, "is_new": str(result.is_new).lower()})
+    return RedirectResponse(f"{settings.FRONTEND_CALLBACK_URL}?{query}")

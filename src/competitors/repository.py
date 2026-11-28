@@ -1,75 +1,70 @@
 import uuid
 
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlmodel import select
+from sqlalchemy.orm import selectinload
+from sqlmodel import func, select
+from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.competitors.models import Competitor, CompetitorSource
 from src.repositories.base_repository import BaseRepository
 
 
 class CompetitorRepository(BaseRepository[Competitor]):
-    """CRUD for competitors, scoped to the owning user."""
+    """Competitors, always listed per owning user."""
 
-    def __init__(self, db: AsyncSession):
-        super().__init__(db, Competitor)
+    def __init__(self) -> None:
+        super().__init__(Competitor)
 
-    async def get_all_by_user(self, user_id: uuid.UUID) -> list[Competitor]:
-        """
-        Used by GET /competitors and by scheduler_task.py (Phase 10.4)
-        when fanning out parallel research jobs — one Celery task per
-        competitor returned here.
-        """
-        result = await self.db.execute(
-            select(Competitor).where(Competitor.user_id == user_id)
+    async def get_by_id(
+        self, id: uuid.UUID, session: AsyncSession
+    ) -> Competitor | None:
+        """Loads sources too: lazy loading fails under async."""
+        result = await session.exec(
+            select(Competitor)
+            .where(Competitor.id == id)
+            .options(selectinload(Competitor.competitor_sources))  # type: ignore[arg-type]
+            .execution_options(populate_existing=True)
         )
-        return list(result.scalars().all())
+        return result.first()
 
-    async def get_by_name_and_user(self, user_id: uuid.UUID, name: str) -> Competitor | None:
-        """
-        Used by service.add_competitor() to enforce COMP_002
-        (CompetitorAlreadyExists) before inserting a duplicate.
-        """
-        result = await self.db.execute(
+    async def list_by_user(
+        self, user_id: uuid.UUID, limit: int, offset: int, session: AsyncSession
+    ) -> list[Competitor]:
+        result = await session.exec(
+            select(Competitor)
+            .where(Competitor.user_id == user_id)
+            .order_by(Competitor.created_at, Competitor.id)  # type: ignore[arg-type]
+            .limit(limit)
+            .offset(offset)
+        )
+        return list(result.all())
+
+    async def count_by_user(self, user_id: uuid.UUID, session: AsyncSession) -> int:
+        result = await session.exec(
+            select(func.count())
+            .select_from(Competitor)
+            .where(Competitor.user_id == user_id)
+        )
+        return result.one()
+
+    async def get_by_name_and_user(
+        self, user_id: uuid.UUID, name: str, session: AsyncSession
+    ) -> Competitor | None:
+        result = await session.exec(
             select(Competitor).where(
-                Competitor.user_id == user_id,
-                Competitor.name == name,
+                Competitor.user_id == user_id, Competitor.name == name
             )
         )
-        return result.scalar_one_or_none()
+        return result.first()
 
 
 class CompetitorSourceRepository(BaseRepository[CompetitorSource]):
-    """CRUD for the individual pages discovered per competitor."""
+    """The pages discovered for each competitor."""
 
-    def __init__(self, db: AsyncSession):
-        super().__init__(db, CompetitorSource)
+    def __init__(self) -> None:
+        super().__init__(CompetitorSource)
 
-    async def get_sources_by_competitor(self, competitor_id: uuid.UUID) -> list[CompetitorSource]:
-        """Used to populate CompetitorResponse.sources and by data_fetcher.py (Phase 8.3)."""
-        result = await self.db.execute(
-            select(CompetitorSource).where(CompetitorSource.competitor_id == competitor_id)
-        )
-        return list(result.scalars().all())
-
-    async def bulk_create(self, sources: list[CompetitorSource]) -> list[CompetitorSource]:
-        """
-        Used by service.save_discovered_sources() — sub-URL discovery
-        typically returns 4-10 URLs at once, so insert them in a single
-        transaction rather than one commit per URL.
-        """
-        self.db.add_all(sources)
-        await self.db.commit()
-        for source in sources:
-            await self.db.refresh(source)
-        return sources
-
-    # async def delete_by_competitor(self, competitor_id: uuid.UUID) -> None:
-    #     """
-    #     Used when DELETE /competitors/{id} cascades to its sources —
-    #     SQLModel/SQLAlchemy doesn't cascade-delete by default without
-    #     explicit relationship config, so this is done manually here.
-    #     """
-    #     sources = await self.get_sources_by_competitor(competitor_id)
-    #     for source in sources:
-    #         await self.db.delete(source)
-    #     await self.db.commit()
+    async def bulk_create(
+        self, sources: list[CompetitorSource], session: AsyncSession
+    ) -> None:
+        session.add_all(sources)
+        await session.flush()

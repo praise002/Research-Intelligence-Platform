@@ -1,11 +1,12 @@
-import enum
 import uuid
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Optional
 
-from sqlmodel import Column, DateTime, Field, Relationship, SQLModel, func
+from sqlalchemy import UniqueConstraint
+from sqlmodel import Column, DateTime, Field, Relationship, func
 
-from src.db.db_naming import metadata
+from src.competitors.enums import SourceType
+from src.db.base import SQLModel
 
 if TYPE_CHECKING:
     from src.alerts.models import Alert
@@ -13,26 +14,26 @@ if TYPE_CHECKING:
     from src.reports.models import Report
     from src.research.models import Job
 
-SQLModel.metadata = metadata
 
-class SourceType(str, enum.Enum):
-    website = "website"
-    social = "social"
-    news = "news"
-    review = "review"
+COMPETITOR_NAME_CONSTRAINT = "competitor_user_id_name_key"
+
 
 class Competitor(SQLModel, table=True):
     """A competitor the user has added to track. One user can add many."""
 
-    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    user_id: uuid.UUID = Field(
-        foreign_key="user.id", index=True, ondelete="CASCADE"
+    __table_args__ = (
+        UniqueConstraint("user_id", "name", name=COMPETITOR_NAME_CONSTRAINT),
     )
+
+    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+    user_id: uuid.UUID = Field(foreign_key="user.id", index=True, ondelete="CASCADE")
     # many-side — no cascade kwarg here; cascade lives on User.competitors
     user: Optional["User"] = Relationship(back_populates="competitors")
 
     name: str = Field(min_length=1, max_length=50)  # e.g. "Grey"
-    main_url: str = Field(min_length=1)  # e.g. "grey.com" — provided by user at onboarding
+    main_url: str = Field(
+        min_length=1
+    )  # e.g. "grey.com" — provided by user at onboarding
 
     competitor_sources: list["CompetitorSource"] | None = Relationship(
         back_populates="competitor",
@@ -72,11 +73,16 @@ class CompetitorSource(SQLModel, table=True):
     competitor_id: uuid.UUID = Field(
         foreign_key="competitor.id", index=True, ondelete="CASCADE"
     )
-    competitor: Optional["Competitor"] = Relationship(back_populates="competitor_sources")
+    competitor: Optional["Competitor"] = Relationship(
+        back_populates="competitor_sources"
+    )
     url: str
     source_type: SourceType  # "website" | "social" | "news" | "review"
-    last_scraped_at: datetime | None = None  # set after each successful scrape
-    
+    last_scraped_at: datetime | None = Field(
+        default=None,
+        sa_type=DateTime(timezone=True),  # type: ignore[call-overload]
+    )  # set after each successful scrape
+
     created_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc),
         sa_column=Column(

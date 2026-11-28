@@ -1,14 +1,16 @@
-import logging
-from typing import Any, Awaitable, Callable
+from collections.abc import Awaitable, Callable
+from http import HTTPStatus
 
 from fastapi import FastAPI, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.requests import Request
 from fastapi.responses import JSONResponse
-from slowapi.errors import RateLimitExceeded as SlowApiRateLimitExceeded
+from starlette.exceptions import HTTPException
 
+from src.custom_logging import get_logger
 from src.exceptions import (
     AgentError,
+    ARCIPError,
     GuardrailError,
     InsufficientPermission,
     NotFound,
@@ -18,170 +20,76 @@ from src.exceptions import (
     UnprocessableEntity,
 )
 
-
-def register_global_error_handlers(app: FastAPI):
-    app.add_exception_handler(
-        NotFound,
-        create_exception_handler(
-            status_code=status.HTTP_404_NOT_FOUND,
-            initial_detail={
-                "status": "failure",
-                "message": "",
-                "err_code": "not_found",
-            },
-        ),
-    )
-
-    app.add_exception_handler(
-        InsufficientPermission,
-        create_exception_handler(
-            status_code=status.HTTP_403_FORBIDDEN,
-            initial_detail={
-                "status": "failure",
-                "message": "",
-                "err_code": "insufficient_permission",
-            },
-        ),
-    )
-
-    app.add_exception_handler(
-        UnprocessableEntity,
-        create_exception_handler(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            initial_detail={
-                "status": "failure",
-                "message": "",
-                "err_code": "unprocessable_entity",
-            },
-        ),
-    )
-
-    app.add_exception_handler(
-        RateLimitExceeded,
-        create_exception_handler(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            initial_detail={
-                "status": "failure",
-                "message": "",
-                "err_code": "rate_limit_exceeded",
-            },
-        ),
-    )
-
-    app.add_exception_handler(
-        ServiceError,
-        create_exception_handler(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            initial_detail={
-                "status": "failure",
-                "message": "",
-                "err_code": "service_error",
-            },
-        ),
-    )
-
-    app.add_exception_handler(
-        AgentError,
-        create_exception_handler(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            initial_detail={
-                "status": "failure",
-                "message": "",
-                "err_code": "agent_error",
-            },
-        ),
-    )
-
-    app.add_exception_handler(
-        ResearchJobError,
-        create_exception_handler(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            initial_detail={
-                "status": "failure",
-                "message": "",
-                "err_code": "research_job_error",
-            },
-        ),
-    )
-
-    # Guardrail errors (422 Unprocessable Entity) — registering the base
-    # class covers PromptInjectionError and OutputGuardrailError too,
-    # since both inherit from GuardrailError and neither is normally
-    # surfaced directly to the end user (handled inside the agent pipeline).
-    app.add_exception_handler(
-        GuardrailError,
-        create_exception_handler(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            initial_detail={
-                "status": "failure",
-                "message": "",
-                "err_code": "guardrail_error",
-            },
-        ),
-    )
-
-    app.add_exception_handler(RequestValidationError, validation_exception_handler)  # type: ignore
-
-    app.add_exception_handler(Exception, internal_server_error_handler)
-
-    app.add_exception_handler(SlowApiRateLimitExceeded, slowapi_rate_limit_handler)
+log = get_logger(__name__)
 
 
-async def slowapi_rate_limit_handler(request: Request, exc: Exception) -> JSONResponse:
+def failure(
+    status_code: int, message: str, err_code: str, **extra: object
+) -> JSONResponse:
     return JSONResponse(
-        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        status_code=status_code,
         content={
             "status": "failure",
-            "message": "Too many requests. Please slow down.",
-            "err_code": "rate_limit_exceeded",
+            "message": message,
+            "err_code": err_code,
+            **extra,
         },
     )
+
+
+def create_exception_handler(
+    status_code: int,
+) -> Callable[[Request, Exception], Awaitable[JSONResponse]]:
+    async def handler(_request: Request, exc: ARCIPError) -> JSONResponse:
+        return failure(status_code, exc.message, exc.error_code)
+
+    return handler  # type: ignore[return-value]
+
+
+def register_handlers(app: FastAPI, mapping: dict[type[ARCIPError], int]) -> None:
+    for exception, status_code in mapping.items():
+        app.add_exception_handler(exception, create_exception_handler(status_code))
+
+
+def register_global_error_handlers(app: FastAPI) -> None:
+    register_handlers(
+        app,
+        {
+            NotFound: status.HTTP_404_NOT_FOUND,
+            InsufficientPermission: status.HTTP_403_FORBIDDEN,
+            UnprocessableEntity: status.HTTP_422_UNPROCESSABLE_CONTENT,
+            RateLimitExceeded: status.HTTP_429_TOO_MANY_REQUESTS,
+            ServiceError: status.HTTP_500_INTERNAL_SERVER_ERROR,
+            AgentError: status.HTTP_503_SERVICE_UNAVAILABLE,
+            ResearchJobError: status.HTTP_503_SERVICE_UNAVAILABLE,
+            GuardrailError: status.HTTP_422_UNPROCESSABLE_CONTENT,
+        },
+    )
+    app.add_exception_handler(RequestValidationError, validation_exception_handler)  # type: ignore
+    app.add_exception_handler(HTTPException, http_exception_handler)  # type: ignore
+    app.add_exception_handler(Exception, internal_server_error_handler)
 
 
 def validation_exception_handler(
     _request: Request, exc: RequestValidationError
 ) -> JSONResponse:
-    details = exc.errors()
-    modified_details = {}
-    for error in details:
-        field_name = error["loc"][-1]  # Get last element (field name)
-        modified_details[field_name] = error["msg"]
-
-    return JSONResponse(
-        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-        content={
-            "status": "failure",
-            "message": "Validation error",
-            "err_code": "validation_error",
-            "errors": modified_details,
-        },
+    errors = {str(error["loc"][-1]): error["msg"] for error in exc.errors()}
+    return failure(
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        "Validation error",
+        "validation_error",
+        errors=errors,
     )
 
 
-def internal_server_error_handler(request, exc: Exception):
-
-    logging.error(f"Unhandled exception: {exc}", exc_info=True)
-
-    return JSONResponse(
-        status_code=500,
-        content={"status": "failure", "message": "Internal server error", "err_code": "internal_server_error"},
-    )
+async def http_exception_handler(_request: Request, exc: HTTPException) -> JSONResponse:
+    """Unknown routes, wrong methods and the like, in the same shape."""
+    code = HTTPStatus(exc.status_code).phrase.lower().replace(" ", "_")
+    response = failure(exc.status_code, str(exc.detail), code)
+    response.headers.update(exc.headers or {})
+    return response
 
 
-def create_exception_handler(
-    status_code: int, initial_detail: Any
-) -> Callable[[Request, Exception], Awaitable[JSONResponse]]:
-    async def exception_handler(request: Request, exc: Exception) -> JSONResponse:
-        # If the exception has a custom message, use it
-        if hasattr(exc, "message") and exc.message:
-            detail = initial_detail.copy()
-            detail["message"] = exc.message
-            return JSONResponse(content=detail, status_code=status_code)
-
-        response_status_code = status_code
-        if hasattr(exc, "status_code") and exc.status_code:
-            response_status_code = getattr(exc, "status_code", status_code)
-
-        return JSONResponse(content=initial_detail, status_code=response_status_code)
-
-    return exception_handler
+def internal_server_error_handler(_request: Request, exc: Exception) -> JSONResponse:
+    log.error("request.unhandled_error", error=str(exc), exc_info=exc)
+    return failure(500, "Internal server error", "internal_server_error")

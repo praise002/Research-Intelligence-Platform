@@ -4,7 +4,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.competitors.schemas import CompetitorSummary
-from src.reports.models import ReportStatus
+from src.reports.enums import ReportStatus
 
 
 class FeedbackCreate(BaseModel):

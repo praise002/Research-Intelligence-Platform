@@ -1,11 +1,13 @@
+import json
+import secrets
+
 from redis import asyncio as aioredis
+
+LOGIN_CODE_TTL_SECONDS = 60
 
 
 class RedisService:
-    """
-    A service for managing user sessions and token blocklists in Redis.
-    This service is specific to the authentication context.
-    """
+    """Refresh-token sessions and one-time login codes."""
 
     def __init__(self, client: aioredis.Redis):
         self.client = client
@@ -13,29 +15,30 @@ class RedisService:
     async def add_jti_to_user_sessions(
         self, user_id: str, jti: str, expiry_seconds: int
     ) -> None:
-        """Add a JTI to a user's set of active session tokens."""
+        """Add a token ID to the user's active sessions."""
         key = f"user_sessions:{user_id}"
-        await self.client.sadd(key, jti)  
+        await self.client.sadd(key, jti)
         await self.client.expire(key, expiry_seconds)
 
-    async def remove_jti_from_user_sessions(self, user_id: str, jti: str) -> None:
-        """Remove a specific JTI from a user's active sessions."""
-        key = f"user_sessions:{user_id}"
-        await self.client.srem(key, jti)  
+    async def remove_jti_from_user_sessions(self, user_id: str, jti: str) -> bool:
+        """Return True only for the caller that actually removed it."""
+        return bool(await self.client.srem(f"user_sessions:{user_id}", jti))
 
     async def is_jti_in_user_sessions(self, user_id: str, jti: str) -> bool:
-        """Check if a JTI exists in a user's active sessions."""
-        key = f"user_sessions:{user_id}"
-        is_member = await self.client.sismember(key, jti)  
-        return bool(is_member)
+        return bool(await self.client.sismember(f"user_sessions:{user_id}", jti))
 
     async def delete_all_user_sessions(self, user_id: str) -> None:
-        """Delete all session tokens for a user (e.g., for 'logout all')."""
-        key = f"user_sessions:{user_id}"
-        await self.client.delete(key)
+        await self.client.delete(f"user_sessions:{user_id}")
 
-    async def get_user_session_count(self, user_id: str) -> int:
-        """Get the count of active sessions for a user."""
-        key = f"user_sessions:{user_id}"
-        count = await self.client.scard(key)  
-        return int(count)
+    async def create_login_code(self, tokens: dict[str, str]) -> str:
+        """Hold tokens briefly under a random code, so they never appear in a URL."""
+        code = secrets.token_urlsafe(32)
+        await self.client.set(
+            f"login_code:{code}", json.dumps(tokens), ex=LOGIN_CODE_TTL_SECONDS
+        )
+        return code
+
+    async def pop_login_code(self, code: str) -> dict[str, str] | None:
+        """Read and delete in one step, so a code works once."""
+        raw = await self.client.getdel(f"login_code:{code}")
+        return json.loads(raw) if raw else None

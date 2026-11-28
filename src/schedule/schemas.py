@@ -3,7 +3,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, model_validator
 
-from src.schedule.models import ScheduleFrequency, ScheduleStatus
+from src.schedule.enums import ScheduleFrequency, ScheduleStatus
 
 
 class ScheduleUpdate(BaseModel):
@@ -42,10 +42,10 @@ class ScheduleRead(BaseModel):
 
 class ScheduleRunResponse(BaseModel):
     """
-    POST /schedule/run-now — fires the same WF1 fan-out immediately.
+    POST /schedule/run-now — starts the scheduled fan-out immediately.
     Returns one job_id per competitor in the user's list.
     """
 
     job_ids: list[UUID]
-    status: str   # always "pending" at creation
+    status: str  # always "pending" at creation
     message: str  # e.g. "Research started for 3 competitors. You'll receive emails when done."

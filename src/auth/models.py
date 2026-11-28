@@ -1,13 +1,13 @@
-import enum
 import uuid
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Optional
 
 from pydantic import EmailStr
 from sqlalchemy import Column, DateTime, String, func
-from sqlmodel import Field, Relationship, SQLModel
+from sqlmodel import Field, Relationship
 
-from src.db.db_naming import metadata
+from src.auth.enums import UserPlan, UserRole
+from src.db.base import SQLModel
 
 if TYPE_CHECKING:
     from src.alerts.models import Alert
@@ -16,27 +16,16 @@ if TYPE_CHECKING:
     from src.research.models import Job
     from src.schedule.models import Schedule
 
-SQLModel.metadata = metadata
-
 
 def get_datetime_utc() -> datetime:
     return datetime.now(timezone.utc)
 
 
-class UserRole(str, enum.Enum):
-    user = "user"
-    admin = "admin"
-
-
-class UserPlan(str, enum.Enum):
-    free = "free"
-    paid = "paid"
-
-
 class User(SQLModel, table=True):
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     first_name: str = Field(max_length=50, min_length=1)
-    last_name: str = Field(max_length=50, min_length=1)
+    # Empty when the identity provider gives no family name.
+    last_name: str = Field(max_length=50)
     company: str | None = Field(default=None, max_length=50)
     email: EmailStr = Field(unique=True, max_length=255)
     google_id: str | None = Field(
@@ -44,7 +33,6 @@ class User(SQLModel, table=True):
     )
     auth_provider: str | None = Field(max_length=50, default=None, nullable=True)
     is_active: bool = True
-    is_admin: bool = False
     role: UserRole = Field(default=UserRole.user)
     plan: UserPlan = Field(default=UserPlan.free)
 

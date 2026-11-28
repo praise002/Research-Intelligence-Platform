@@ -4,7 +4,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict
 
 from src.competitors.schemas import CompetitorSummary
-from src.research.models import JobStatus, JobType
+from src.research.enums import JobStatus, JobType
 
 
 class ResearchTriggerCreate(BaseModel):
@@ -43,7 +43,7 @@ class JobRead(BaseModel):
     id: UUID
     job_type: JobType
     status: JobStatus
-    celery_task_id: str | None
+    queue_message_id: str | None
     started_at: datetime | None
     completed_at: datetime | None
     created_at: datetime
