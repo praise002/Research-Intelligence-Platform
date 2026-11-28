@@ -119,10 +119,11 @@ def run_all_output_guards(
             report=state["synthesis_output"],
             source_count=len(state["validated_sources"]),
         )
-        if not passed and state["loop_count"] < 3:
-            # trigger retry
+         if not passed and state["eval_retry_count"] < settings.MAX_EVAL_RETRIES:
+            # trigger retry — routes back to synthesiser, which then
+            # re-runs report_formatter and evaluator again automatically.
         elif not passed:
-            # max loops reached — deliver with warnings anyway
+            # max eval retries reached — deliver with warnings anyway
     """
     warnings: list[str] = []
     failures: list[str] = []

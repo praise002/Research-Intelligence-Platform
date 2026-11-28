@@ -52,19 +52,6 @@ class NotFound(ARCIPError):
         super().__init__(self.message)
 
 
-# Auth errors — raised during Google OAuth verification or JWT decoding
-
-class AuthError(ARCIPError):
-    """
-    Raised when a request's JWT is missing, invalid, or expired.
-
-    Response: 401 to frontend with "Please log in again" message.
-    """
-    def __init__(self, message: str = "Authentication failed. Please log in again."):
-        self.message = message
-        super().__init__(message)
-
-
 # Rate limiting — on-demand research job limit
 
 class RateLimitExceeded(ARCIPError):
@@ -158,34 +145,5 @@ class OutputGuardrailError(GuardrailError):
     is delivered with a visible confidence warning instead of being blocked.
     """
     def __init__(self, message: str = "Generated report did not pass quality checks"):
-        self.message = message
-        super().__init__(message)
-        
-class NotAuthenticated(ARCIPError):
-    """User is not authenticated"""
-    def __init__(self, message: str = "Not Authenticated"):
-            self.message = message
-            super().__init__(message)
-
-
-class InvalidToken(ARCIPError):
-    """User has provided an invalid or expired token"""
-
-    def __init__(self, message: str = "Invalid token or token expired"):
-        self.message = message
-        super().__init__(message)
-
-class AccessTokenRequired(ARCIPError):
-    """User has provided a refresh token when an access token is needed"""
-
-    def __init__(self, message: str = "Access token required"):
-        self.message = message
-        super().__init__(message)
-
-
-class RefreshTokenRequired(ARCIPError):
-    """User has provided an access token when a refresh token is needed"""
-
-    def __init__(self, message: str = "Refresh token required"):
         self.message = message
         super().__init__(message)

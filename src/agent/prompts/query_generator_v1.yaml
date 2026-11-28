@@ -26,6 +26,13 @@ system: |
       Goal: understand how real users talk about the competitor.
   </channel_definitions>
 
+  <request_type_guidance>
+    scheduled — standard depth, balanced across all three channels
+    on_demand — same as scheduled, prioritise recency
+    alert_scan — narrow and recent only, focus on pricing and feature changes
+                 in the last 7 days, skip broad web queries
+  </request_type_guidance>
+
   <query_writing_rules>
   - Be specific — include the competitor name in every query
   - Include the current year where recency matters
@@ -45,6 +52,7 @@ system: |
 
   <examples>
   Competitor: Grey (grey.com) — African fintech, business banking
+  Request type: scheduled
 
   Output:
   {
@@ -68,4 +76,7 @@ user: |
   <competitor>
   Name: {competitor_name}
   URL: {competitor_url}
+  Request type: {request_type}
   </competitor>
+
+  {retry_context_block}

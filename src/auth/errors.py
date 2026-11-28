@@ -6,7 +6,6 @@ from src.auth.exceptions import (
     InvalidToken,
     NotAuthenticated,
     RefreshTokenRequired,
-    RevokedToken,
     UserNotActive,
 )
 from src.errors import create_exception_handler
@@ -31,17 +30,6 @@ def register_auth_error_handlers(app: FastAPI):
                 "status": "failure",
                 "message": "Invalid token or token expired",
                 "err_code": "invalid_token",
-            },
-        ),
-    )
-    app.add_exception_handler(
-        RevokedToken,
-        create_exception_handler(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            initial_detail={
-                "status": "failure",
-                "message": "Token is invalid or has been revoked",
-                "err_code": "token_revoked",
             },
         ),
     )

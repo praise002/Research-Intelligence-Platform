@@ -14,14 +14,6 @@ class InvalidToken(ARCIPError):
         self.message = message
         super().__init__(message)
 
-
-class RevokedToken(ARCIPError):
-    """User has provided a token that has been revoked"""
-    def __init__(self, message: str = "Token has been revoked"):
-        self.message = message
-        super().__init__(message)
-
-
 class AccessTokenRequired(ARCIPError):
     """User has provided a refresh token when an access token is needed"""
     def __init__(self, message: str = "Access token required"):

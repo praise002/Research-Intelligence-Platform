@@ -9,10 +9,8 @@ from slowapi.errors import RateLimitExceeded as SlowApiRateLimitExceeded
 
 from src.exceptions import (
     AgentError,
-    AuthError,
     GuardrailError,
     InsufficientPermission,
-    NotAuthenticated,
     NotFound,
     RateLimitExceeded,
     ResearchJobError,
@@ -22,13 +20,6 @@ from src.exceptions import (
 
 
 def register_global_error_handlers(app: FastAPI):
-    app.add_exception_handler(
-        NotAuthenticated,
-        create_exception_handler(
-            status.HTTP_401_UNAUTHORIZED,
-            {"status": "failure", "message": "", "err_code": "not_authenticated"},
-        ),
-    )
     app.add_exception_handler(
         NotFound,
         create_exception_handler(
@@ -61,18 +52,6 @@ def register_global_error_handlers(app: FastAPI):
                 "status": "failure",
                 "message": "",
                 "err_code": "unprocessable_entity",
-            },
-        ),
-    )
-
-    app.add_exception_handler(
-        AuthError,
-        create_exception_handler(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            initial_detail={
-                "status": "failure",
-                "message": "",
-                "err_code": "auth_error",
             },
         ),
     )
