@@ -209,3 +209,34 @@ async def test_add_competitor_saves_its_most_useful_pages(
     assert "https://grey.com/pricing" in urls
     assert "https://grey.com/features" in urls
     assert "https://grey.com/careers" not in urls
+
+
+async def test_add_competitor_removes_control_characters_from_the_name(
+    auth_client: AsyncClient,
+):
+    response = await add(auth_client, name="Gr\x00e\x01y\x0b \ufffeCo")
+
+    assert response.status_code == 201
+    assert response.json()["data"]["name"] == "Grey Co"
+
+
+async def test_add_competitor_name_of_only_control_characters_is_422(
+    auth_client: AsyncClient,
+):
+    response = await add(auth_client, name="\x01\x02")
+
+    assert response.status_code == 422
+    assert "name" in response.json()["errors"]
+
+
+async def test_update_competitor_removes_control_characters_from_the_name(
+    auth_client: AsyncClient,
+):
+    competitor_id = (await add(auth_client)).json()["data"]["id"]
+
+    response = await auth_client.patch(
+        f"{URL}/{competitor_id}", json={"name": "New\x1b name"}
+    )
+
+    assert response.status_code == 200
+    assert response.json()["data"]["name"] == "New name"

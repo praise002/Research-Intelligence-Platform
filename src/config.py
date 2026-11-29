@@ -179,6 +179,10 @@ class Settings(BaseSettings):
     JOB_STEP_TIMEOUT_SECONDS: float = 270  # within the host's 300-second limit
     JOB_LEASE_SECONDS: float = 300  # how long one delivery owns its step
 
+    EMAIL_TIMEOUT_SECONDS: float = 30  # well within a delivery's lease
+    DELIVERY_SWEEP_INTERVAL_SECONDS: int = 900  # how often unsent emails are sought
+    DELIVERY_SWEEP_AFTER_SECONDS: int = 900  # longer than the normal retries take
+
     # ── Rate limits
     ON_DEMAND_JOBS_PER_DAY: int = 10
     AUTH_RATE_LIMIT_PER_MINUTE: int = 20  # per client address and route group

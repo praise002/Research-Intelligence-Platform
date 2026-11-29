@@ -16,3 +16,13 @@ class DiscoveryMessage(BaseModel):
     """Find the pages of a new competitor."""
 
     competitor_id: UUID
+
+
+class ReportDeliveryMessage(BaseModel):
+    """Email a finished report to its owner."""
+
+    report_id: UUID
+
+
+class ReportSweepMessage(BaseModel):
+    """Queue the reports whose email was left behind. Sent on a timer, empty."""

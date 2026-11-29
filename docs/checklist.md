@@ -13,7 +13,7 @@ requirements; `REFACTOR_TODO.md` holds item detail and decisions. Each slice car
 | 002 Conventions | approved 2026-11-28 |
 | 003 Research pipeline | approved 2026-11-28 |
 | 004 Research jobs | approved 2026-11-28 |
-| 005 Reports and delivery | not approved |
+| 005 Reports and delivery | approved 2026-11-29 |
 | 006 Schedules and alerts | not approved |
 | 007 Operate | not approved |
 
@@ -277,7 +277,7 @@ service layer; API reference; security; third-party services; edge cases; known 
 
 ## Spec 005: Reports and delivery
 
-- [ ] **005.1 Reports are saved and read**
+- [x] **005.1 Reports are saved and read**
   Becomes usable: users see their reports.
   Spec ref: R-REP-1, 4, 6; AC-REP-2, 4, 6
   Build: reports domain: save, list, read.
@@ -285,15 +285,15 @@ service layer; API reference; security; third-party services; edge cases; known 
   Check yourself: open a finished report.
   Commit: `feat(reports): save, list and read reports`
 
-- [ ] **005.2 Reports arrive by email**
+- [x] **005.2 Reports arrive by email**
   Becomes usable: a finished job sends the report.
   Spec ref: R-REP-2, 3; AC-REP-1, 7
-  Build: template, delivery step with retries.
+  Build: template, delivery step with retries. The delivery step needs a send that reports failure (R-REP-3): `src/mail.py` only logs it today. Account emails stay best effort.
   Verify (mechanical): `venv/bin/pytest tests/integration/reports`
   Check yourself: receive one report email (asks first).
   Commit: `feat(reports): email finished reports`
 
-- [ ] **005.3 Search history**
+- [x] **005.3 Search history**
   Becomes usable: old reports can be found.
   Spec ref: R-REP-4; AC-REP-3
   Build: full-text search and migration.
@@ -301,7 +301,7 @@ service layer; API reference; security; third-party services; edge cases; known 
   Check yourself: search for a price.
   Commit: `feat(reports): search report history`
 
-- [ ] **005.4 Rate a report**
+- [x] **005.4 Rate a report**
   Becomes usable: feedback is collected.
   Spec ref: R-REP-5; AC-REP-5
   Build: feedback routes.
@@ -309,7 +309,7 @@ service layer; API reference; security; third-party services; edge cases; known 
   Check yourself: rate a report twice.
   Commit: `feat(reports): add star feedback`
 
-- [ ] **005.5 Reports story**
+- [x] **005.5 Reports story**
   Becomes usable: you can read how reports are delivered, found and rated.
   Spec ref: spec 005; format in `Feature stories` above
   Build: `docs/features/04-reports.md`.
@@ -464,3 +464,8 @@ service layer; API reference; security; third-party services; edge cases; known 
 - 004.3: one real run through the local worker (2026-11-29): 123s, 8 messages, about $0.066 in model
   calls. Its sources included a careers page and an unrelated company (Notion Capital); study in 007.3.
 - Spec 004 verify (2026-11-29): a result that could not be saved left a job running for ever; fixed.
+- 005.1: saving was already done by the job (D28, covered in `tests/integration/research/test_steps.py`); this slice added list and read. Search stays in 005.3.
+- 005.2: delivery is its own queued job (D32). The real email in `Check yourself` has not been sent yet.
+- 005.3: search is `q` on `GET /reports`, newest first; gaps in [KNOWN_GAPS](KNOWN_GAPS.md).
+- 005.4: `POST` and `GET /reports/{id}/feedback`; a second rating is 409.
+- Spec 005 verify (2026-11-29): 9 minor findings, all fixed; the unsent-email sweep (D33) was added.

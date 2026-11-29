@@ -51,7 +51,7 @@ services:
       context: .
       dockerfile: Dockerfile.dev
     container_name: worker_reve_dev
-    command: celery -A src.tasks.celery_app worker --loglevel=info --concurrency=2
+    command: celery -A src.tasks.celery_app worker --beat --schedule=/tmp/celerybeat-schedule --loglevel=info --concurrency=2
     volumes:
       - .:/code
     env_file:

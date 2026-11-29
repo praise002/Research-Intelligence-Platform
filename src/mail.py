@@ -1,21 +1,26 @@
 """
 Transactional email: Resend in production, SMTP locally.
 
-Sending is best effort: a template, configuration or provider failure is logged
-and never fails the request that triggered it.
+Account emails are best effort: a template, configuration or provider failure is
+logged and never fails the request that triggered it. A report email raises
+ServiceError instead, so its delivery can be tried again.
 """
 
 import asyncio
+import uuid
 
 import jinja2
 import resend
 from fastapi import BackgroundTasks
 from fastapi_mail import FastMail, MessageSchema, MessageType
+from markdown_it import MarkdownIt
 from mjml import mjml2html
 
 from src.auth.config import TEMPLATE_DIR, conf
 from src.config import settings
 from src.custom_logging import get_logger
+from src.exceptions import ServiceError
+from src.utils.text import remove_control_characters
 
 log = get_logger(__name__)
 
@@ -30,6 +35,12 @@ EMAIL_TEMPLATES = {
     "test": ("test_email.mjml", "Test Email"),
 }
 
+# A report quotes pages we fetched. Raw HTML is escaped, unsafe link schemes are
+# left as text, and images are off so no remote address is loaded on opening.
+report_markdown = (
+    MarkdownIt("commonmark", {"html": False}).enable("table").disable("image")
+)
+
 
 def render_mjml_template(template_name: str, context: dict) -> str:
     """Render the template with Jinja, then compile the MJML to HTML."""
@@ -37,28 +48,38 @@ def render_mjml_template(template_name: str, context: dict) -> str:
     return mjml2html(mjml_content)
 
 
+async def _send(
+    subject: str, email_to: str, html: str, idempotency_key: str | None = None
+) -> None:
+    """Hand one email to the provider. Whatever it raises reaches the caller."""
+    if settings.ENVIRONMENT == "production":
+        # Resend sends a repeated key only once.
+        await asyncio.to_thread(
+            resend.Emails.send,
+            {
+                "from": settings.RESEND_FROM_EMAIL,
+                "to": email_to,
+                "subject": subject,
+                "html": html,
+            },
+            {"idempotency_key": idempotency_key} if idempotency_key else None,
+        )
+    else:
+        message = MessageSchema(
+            subject=subject,
+            recipients=[email_to],  # type: ignore
+            body=html,
+            subtype=MessageType.html,
+        )
+        await FastMail(conf).send_message(message)
+
+
 async def _deliver(subject: str, email_to: str, html: str) -> None:
     try:
-        if settings.ENVIRONMENT == "production":
-            await asyncio.to_thread(
-                resend.Emails.send,
-                {
-                    "from": settings.RESEND_FROM_EMAIL,
-                    "to": email_to,
-                    "subject": subject,
-                    "html": html,
-                },
-            )
-        else:
-            message = MessageSchema(
-                subject=subject,
-                recipients=[email_to],  # type: ignore
-                body=html,
-                subtype=MessageType.html,
-            )
-            await FastMail(conf).send_message(message)
+        await _send(subject, email_to, html)
     except Exception as exc:  # any provider failure; the request already succeeded
-        log.error("email.delivery_failed", subject=subject, error=str(exc))
+        # Only the kind of error: its text can hold the recipient's address.
+        log.error("email.delivery_failed", subject=subject, error=type(exc).__name__)
 
 
 def send_email_by_type(
@@ -77,3 +98,34 @@ def send_email_by_type(
         log.error("email.render_failed", template=template_name, error=str(exc))
         return
     background_tasks.add_task(_deliver, subject, email_to, html)
+
+
+def render_report_email(competitor_name: str, content: str) -> str:
+    """The report's Markdown inside the email layout, with all its text escaped."""
+    # Replaced after the layout is built, so the report is never read as a
+    # template. New each time, so no competitor name can contain it.
+    marker = f"report-body-{uuid.uuid4().hex}"
+    layout = render_mjml_template(
+        "report.mjml",
+        {
+            "competitor_name": competitor_name,
+            "project_name": settings.PROJECT_NAME,
+            "body": marker,
+        },
+    )
+    return layout.replace(marker, report_markdown.render(content))
+
+
+async def send_report_email(
+    email_to: str, competitor_name: str, content: str, idempotency_key: str
+) -> None:
+    """Raises ServiceError if the email was not accepted (R-REP-3)."""
+    # Names saved before they were cleaned may hold characters that break the
+    # layout. Line breaks are allowed there, but not in a subject header.
+    competitor_name = remove_control_characters(competitor_name)
+    subject = f"New report: {' '.join(competitor_name.split())}"
+    try:
+        html = render_report_email(competitor_name, content)
+        await _send(subject, email_to, html, idempotency_key)
+    except Exception as exc:  # template, configuration or provider
+        raise ServiceError("Report email not sent") from exc

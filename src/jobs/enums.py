@@ -6,3 +6,5 @@ class JobTask(StrEnum):
 
     research_step = "research-step"
     discovery = "discovery"
+    report_delivery = "report-delivery"
+    report_sweep = "report-sweep"

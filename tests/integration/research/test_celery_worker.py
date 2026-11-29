@@ -1,6 +1,6 @@
 """
 AC-JOB-7: a full run through a real Celery worker and the test Redis. Only the
-research services are fake.
+research services and the mail server are fake.
 """
 
 import asyncio
@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 
 import pytest
 from celery.contrib.testing.worker import start_worker
+from fastapi_mail import FastMail
 from sqlmodel import select
 
 from src.agent.clients import ResearchClients
@@ -32,7 +33,19 @@ class FailsOnce(FakeLLM):
 
 
 @pytest.fixture
-def worker(monkeypatch: pytest.MonkeyPatch, redis_client):
+def sent(monkeypatch: pytest.MonkeyPatch) -> list:
+    """The mail server is faked; the worker would otherwise try to reach one."""
+    messages: list = []
+
+    async def send_message(_mailer, message, *args, **kwargs) -> None:
+        messages.append(message)
+
+    monkeypatch.setattr(FastMail, "send_message", send_message)
+    return messages
+
+
+@pytest.fixture
+def worker(monkeypatch: pytest.MonkeyPatch, redis_client, sent):
     """A worker in a thread, building its dispatcher as the real one does."""
     from src.jobs import dispatch
     from src.tasks.celery_app import app
@@ -55,7 +68,7 @@ def worker(monkeypatch: pytest.MonkeyPatch, redis_client):
 
 
 async def test_celery_worker_runs_a_job_to_its_report(
-    worker, committing_user, committing_session, redis_client
+    worker, sent, committing_user, committing_session, redis_client
 ):
     from src.providers.redis_client import RedisClient
     from src.tasks.celery_app import CeleryQueue
@@ -89,3 +102,10 @@ async def test_celery_worker_runs_a_job_to_its_report(
     [report] = reports.all()
     assert "## Executive Summary" in report.content
     assert worker.failed  # one step failed and was delivered again
+
+    async with asyncio.timeout(30):
+        while report.delivered_at is None:
+            await asyncio.sleep(0.2)
+            await committing_session.refresh(report)
+            await committing_session.commit()
+    assert len(sent) == 1

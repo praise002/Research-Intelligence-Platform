@@ -2,7 +2,9 @@
 The development job queue (D13). Production uses QStash and does not install
 Celery, so nothing else may import this module at load time.
 
-    celery -A src.tasks.celery_app worker --loglevel=info
+    celery -A src.tasks.celery_app worker --beat --loglevel=info
+
+`--beat` also runs the timer for the report sweep; only one process may have it.
 """
 
 import asyncio
@@ -37,6 +39,14 @@ app.conf.update(
 
 RUN_JOB = "jobs.run"
 PUBLISH_RETRIES = {"max_retries": 2, "interval_start": 0, "interval_step": 0.5}
+
+app.conf.beat_schedule = {
+    "report-sweep": {
+        "task": RUN_JOB,
+        "schedule": settings.DELIVERY_SWEEP_INTERVAL_SECONDS,
+        "args": [str(JobTask.report_sweep), {}],
+    }
+}
 
 
 class CeleryQueue:

@@ -1,9 +1,140 @@
 """Data access for reports."""
 
-from src.reports.models import Report
+import uuid
+from datetime import datetime
+
+from sqlalchemy import ColumnElement, literal_column
+from sqlalchemy.orm import defer, selectinload
+from sqlmodel import func, or_, select
+from sqlmodel.ext.asyncio.session import AsyncSession
+
+from src.reports.models import Feedback, Report
 from src.repositories.base_repository import BaseRepository
+
+# Written into the SQL, not sent as a value, so that the search index applies.
+SEARCH_LANGUAGE = literal_column("'english'")
 
 
 class ReportRepository(BaseRepository[Report]):
+    """Reports, always listed per owning user."""
+
     def __init__(self) -> None:
         super().__init__(Report)
+
+    async def get_by_id(self, id: uuid.UUID, session: AsyncSession) -> Report | None:
+        """Loads competitor and feedback too: lazy loading fails under async."""
+        result = await session.exec(
+            select(Report)
+            .where(Report.id == id)
+            .options(
+                selectinload(Report.competitor),  # type: ignore[arg-type]
+                selectinload(Report.feedback),  # type: ignore[arg-type]
+            )
+        )
+        return result.first()
+
+    async def lock(self, id: uuid.UUID, session: AsyncSession) -> Report | None:
+        """
+        Held until the transaction ends, so two deliveries take turns. Loads
+        the owner and competitor, whom the email names.
+        """
+        result = await session.exec(
+            select(Report)
+            .where(Report.id == id)
+            .options(
+                selectinload(Report.user),  # type: ignore[arg-type]
+                selectinload(Report.competitor),  # type: ignore[arg-type]
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return result.first()
+
+    async def get_unsent_by_job(
+        self, job_id: uuid.UUID, session: AsyncSession
+    ) -> Report | None:
+        """The job's report, if it is to be emailed and has not been tried yet."""
+        result = await session.exec(
+            select(Report).where(
+                Report.job_id == job_id,
+                Report.email_pending,
+                Report.delivery_attempts == 0,
+            )
+        )
+        return result.first()
+
+    async def list_stranded(
+        self,
+        created_before: datetime,
+        now: datetime,
+        limit: int,
+        session: AsyncSession,
+    ) -> list[tuple[uuid.UUID, int]]:
+        """
+        (id, attempts) of reports still to be emailed that no delivery is
+        sending, oldest first.
+        """
+        result = await session.exec(
+            select(Report.id, Report.delivery_attempts)
+            .where(
+                Report.email_pending,
+                Report.created_at < created_before,  # type: ignore[operator]
+                or_(
+                    Report.delivery_lease_until == None,  # noqa: E711
+                    Report.delivery_lease_until < now,  # type: ignore[operator]
+                ),
+            )
+            .order_by(Report.created_at)  # type: ignore[arg-type]
+            .limit(limit)
+        )
+        return list(result.all())
+
+    async def list_by_user(
+        self,
+        user_id: uuid.UUID,
+        query: str | None,
+        limit: int,
+        offset: int,
+        session: AsyncSession,
+    ) -> list[Report]:
+        """Newest first. The body is not loaded: lists never show it."""
+        result = await session.exec(
+            select(Report)
+            .where(*self._owned_and_matching(user_id, query))
+            .options(
+                selectinload(Report.competitor),  # type: ignore[arg-type]
+                defer(Report.content, raiseload=True),  # type: ignore[arg-type]
+            )
+            .order_by(Report.created_at.desc(), Report.id)  # type: ignore[union-attr]
+            .limit(limit)
+            .offset(offset)
+        )
+        return list(result.all())
+
+    async def count_by_user(
+        self, user_id: uuid.UUID, query: str | None, session: AsyncSession
+    ) -> int:
+        result = await session.exec(
+            select(func.count())
+            .select_from(Report)
+            .where(*self._owned_and_matching(user_id, query))
+        )
+        return result.one()
+
+    def _owned_and_matching(
+        self, user_id: uuid.UUID, query: str | None
+    ) -> list[ColumnElement[bool]]:
+        """`query` reads as in a web search: words, "phrases", `or` and `-word`."""
+        conditions = [Report.user_id == user_id]
+        if query is not None:
+            document = func.to_tsvector(SEARCH_LANGUAGE, Report.content)
+            wanted = func.websearch_to_tsquery(SEARCH_LANGUAGE, query)
+            conditions.append(document.op("@@")(wanted))
+        return conditions  # type: ignore[return-value]
+
+
+class FeedbackRepository(BaseRepository[Feedback]):
+    """The rating given to a report."""
+
+    def __init__(self) -> None:
+        super().__init__(Feedback)

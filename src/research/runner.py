@@ -24,6 +24,7 @@ from src.agent.steps import run_step, state_from_json, state_to_json
 from src.config import settings
 from src.custom_logging import get_logger
 from src.exceptions import ResearchJobError, ServiceError
+from src.jobs.enums import JobTask
 from src.jobs.exceptions import JobStepBusy, JobStepFailed
 from src.jobs.queue import JobQueue
 from src.providers.usage import measure_usage
@@ -86,6 +87,8 @@ class ResearchStepService:
         if unpublished is not None:
             await self._publish(job_id, unpublished, queue, session_factory)
         if claim is None:
+            if unpublished is None:  # the report may be saved but not queued
+                await self._queue_delivery(job_id, queue, session_factory)
             return
 
         try:
@@ -126,8 +129,12 @@ class ResearchStepService:
             model_calls=usage.calls,
             cost_usd=round(usage.cost_usd, 6),
         )
-        if saved and next_step:
+        if not saved:
+            return
+        if next_step:
             await self._publish(job_id, sequence + 1, queue, session_factory)
+        else:
+            await self._queue_delivery(job_id, queue, session_factory)
 
     async def _claim(
         self, job_id: uuid.UUID, sequence: int, session: AsyncSession
@@ -214,6 +221,7 @@ class ResearchStepService:
                     else None,
                     sources_count=len(state["validated_sources"]),
                     status=ReportStatus.completed,
+                    email_pending=True,
                 ),
                 session,
             )
@@ -266,3 +274,21 @@ class ResearchStepService:
         async with session_factory() as session:
             await self.checkpoint_repo.mark_published(job_id, sequence, session)
             await session.commit()
+
+    async def _queue_delivery(
+        self, job_id: uuid.UUID, queue: JobQueue, session_factory: SessionFactory
+    ) -> None:
+        """Ask for the job's report to be emailed, if that has not been tried."""
+        async with session_factory() as session:
+            report = await self.report_repo.get_unsent_by_job(job_id, session)
+        if report is None:
+            return
+        try:
+            await queue.publish(
+                JobTask.report_delivery,
+                {"report_id": str(report.id)},
+                dedup_id=f"delivery-{report.id}",
+            )
+        except ServiceError as exc:
+            # Delivering the current message again sends this one.
+            raise JobStepFailed() from exc

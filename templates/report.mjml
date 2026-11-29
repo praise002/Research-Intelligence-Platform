@@ -1,0 +1,43 @@
+<mjml>
+  <mj-head>
+    <mj-attributes>
+      <mj-all font-family="Inter, Helvetica Neue, Helvetica, Arial, sans-serif" />
+      <mj-text color="#374151" line-height="1.6" font-size="15px" />
+    </mj-attributes>
+    <mj-style>
+      .report blockquote { margin: 0 0 16px 0; padding: 8px 12px; background: #fef3c7; }
+      .report table { border-collapse: collapse; }
+      .report th, .report td { border: 1px solid #e5e7eb; padding: 6px 8px; text-align: left; }
+      .report a { color: #1d4ed8; word-break: break-word; }
+    </mj-style>
+  </mj-head>
+
+  <mj-body background-color="#f3f4f6">
+
+    <mj-section padding="32px 0 0 0">
+      <mj-column>
+        <mj-text align="center" font-size="22px" font-weight="700" color="#111827">
+          {{ project_name }}
+        </mj-text>
+        <mj-text align="center" font-size="13px" color="#6b7280" padding-top="0">
+          New report on {{ competitor_name }}
+        </mj-text>
+      </mj-column>
+    </mj-section>
+
+    <mj-section background-color="#ffffff" border-radius="8px" padding="24px 16px">
+      <mj-column>
+        <mj-text css-class="report">{{ body }}</mj-text>
+      </mj-column>
+    </mj-section>
+
+    <mj-section padding="24px 0">
+      <mj-column>
+        <mj-text align="center" font-size="12px" color="#9ca3af">
+          You're receiving this because research on this competitor finished.
+        </mj-text>
+      </mj-column>
+    </mj-section>
+
+  </mj-body>
+</mjml>

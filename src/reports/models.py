@@ -2,6 +2,7 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING, Optional
 
+from sqlalchemy import Index, text
 from sqlmodel import Column, DateTime, Field, Relationship, func
 
 from src.db.base import SQLModel
@@ -12,14 +13,34 @@ if TYPE_CHECKING:
     from src.competitors.models import Competitor
 
 
+# One rating per report; the database decides when two requests arrive together.
+FEEDBACK_REPORT_CONSTRAINT = "feedback_report_id_key"
+FEEDBACK_REPORT_FOREIGN_KEY = "feedback_report_id_fkey"
+
+
 class Report(SQLModel, table=True):
     """
     A generated competitive intelligence report for one competitor.
 
-    quality_score: internal LLM-as-judge score (Gemini 2.5 Flash evaluator).
-    NOT shown to the user — used for the >=4.0 deliver / <4.0 refine gate
-    and for flagging reports below 4.0 for human review.
+    quality_score: internal score from the evaluator model, empty if the report
+    could not be graded. Never shown to the user. A low score has the report
+    rewritten; one still below the bar is delivered with a warning (D25).
     """
+
+    # Full-text search. A query must use this exact expression to use the index.
+    __table_args__ = (
+        Index(
+            "ix_report_content_search",
+            text("to_tsvector('english', content)"),
+            postgresql_using="gin",
+        ),
+        # The few reports still to be emailed, which the sweep looks for.
+        Index(
+            "ix_report_email_pending",
+            "created_at",
+            postgresql_where=text("email_pending"),
+        ),
+    )
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
 
@@ -61,12 +82,22 @@ class Report(SQLModel, table=True):
         default=None,
         sa_type=DateTime(timezone=True),  # type: ignore[call-overload]
     )
+    # True from when research saves the report until its email is sent or given up.
+    email_pending: bool = Field(
+        default=False, sa_column_kwargs={"server_default": "false"}
+    )
+    # How often the email was tried, and until when one delivery owns it.
+    delivery_attempts: int = Field(default=0, sa_column_kwargs={"server_default": "0"})
+    delivery_lease_until: datetime | None = Field(
+        default=None,
+        sa_type=DateTime(timezone=True),  # type: ignore[call-overload]
+    )
 
 
 class Feedback(SQLModel, table=True):
     """
-    User-submitted star rating on a report. One feedback per report
-    (RPT_002 raised on duplicate submission attempt).
+    User-submitted star rating on a report. One feedback per report: a second
+    one is refused with FeedbackAlreadyExists.
     """
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)

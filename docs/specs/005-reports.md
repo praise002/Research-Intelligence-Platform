@@ -1,6 +1,6 @@
 # Spec 005: Reports and delivery
 
-**Status:** Draft, awaiting approval
+**Status:** Approved 2026-11-29
 **Depends on:** spec 004
 
 ## Goal

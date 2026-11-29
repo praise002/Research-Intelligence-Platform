@@ -44,8 +44,8 @@ For a few minutes ARCIP works on its own:
 Halfway through, a model service stops answering. The job waits a minute and carries on from the
 last finished step, without searching again. Soon it shows as completed.
 
-Ada cannot open the report in ARCIP yet (that comes with spec 005), so Tunde, a developer on the
-team, copies it from the database. At the top is a warning: some claims may not be supported by the
+The finished report is saved and emailed to Ada, and Ada can open it in ARCIP
+(see [04 Reports](04-reports.md)). At the top is a warning: some claims may not be supported by the
 sources. Ada follows the citation numbers to the pages behind the two claims they care most about
 before repeating them to the sales team. That is how the report is meant to be used: a fast first
 draft with its evidence attached, not a verdict.
@@ -54,9 +54,9 @@ draft with its evidence attached, not a verdict.
 
 | Covered | Not yet |
 |---|---|
-| Requesting research through the API and reading its status | Reading and rating reports (spec 005) |
+| Requesting research through the API and reading its status | Reading, searching and rating reports: see [04 Reports](04-reports.md) |
 | Sources from the competitor's pages, web search, news, reviews, Reddit, Hacker News, Bluesky | X, LinkedIn and other social networks (not planned) |
-| Checks on sources and on the report | Emailing reports (spec 005) |
+| Checks on sources and on the report | Emailing reports: see [04 Reports](04-reports.md) |
 | Running in the background, with retries, and saving the report | Cancelling a job (not planned yet) |
 | Model cost in the logs; LangSmith traces, when switched on | Schedules and alerts (spec 006), evaluation datasets (spec 007) |
 
@@ -196,7 +196,7 @@ Defined in [research/models.py](../../src/research/models.py) and
 |---|---|
 | `Job` table | One requested run: user, competitor, type, status and times |
 | `JobCheckpoint` table | An unfinished job's next step, step number, saved state, attempts and lease. Removed when the job ends |
-| `Report` table | The finished report, its source count and score, linked to its job |
+| `Report` table | The finished report, its source count and score, linked to its job; see [04 Reports](04-reports.md) |
 | `SourceEmbedding` table | One vector per kept source, grouped by run. Rows older than a day are removed by later runs |
 | `QueryCacheEntry` table | A query, its vector and its results, grouped by competitor |
 | Redis `search:*`, `page:*` | Cached searches and pages |
@@ -334,7 +334,6 @@ Prices used for cost totals are in `LLM_PRICES` and must be kept current by hand
 - **Fact warnings.** Both full real runs ended with the "may not be supported" warning after their
   one correction. Whether the checker is too strict or the writing overreaches has not been studied.
 - **Quality scores are untested.** The 4.0 bar has not been compared with human judgement.
-- **Reports cannot be read** through the API until spec 005.
 - **A job can be left unfinished** if the database or queue stays down until the queue gives up. It
   then shows as pending or running for good; nothing sweeps such jobs yet.
 - **QStash is untested.** Publishing and signature checks are tested only against stand-ins.
@@ -349,5 +348,4 @@ Prices used for cost totals are in `LLM_PRICES` and must be kept current by hand
 Specs 003 and 004 are built and not deployed. Tests use fake AI services, with a real database, Redis
 and Celery worker. One real run through the local worker (2026-11-29, on Notion) completed in about
 two minutes: 8 step messages including one rewrite, a longest step of about 30 seconds, 15 sources,
-about 7 US cents in model calls, and one saved report. Production's queue, QStash, has not been used,
-and reports cannot yet be read through the API.
+about 7 US cents in model calls, and one saved report. Production's queue, QStash, has not been used.

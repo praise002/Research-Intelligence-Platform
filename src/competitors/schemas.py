@@ -11,6 +11,7 @@ from pydantic import (
 )
 
 from src.competitors.enums import DiscoveryStatus, SourceType
+from src.utils.text import remove_control_characters
 
 
 class CompetitorBase(BaseModel):
@@ -19,9 +20,10 @@ class CompetitorBase(BaseModel):
 
 
 def _clean_name(value: str) -> str:
-    if not value.strip():
+    value = remove_control_characters(value).strip()
+    if not value:
         raise ValueError("Name cannot be blank")
-    return value.strip()
+    return value
 
 
 def _clean_url(value: str) -> str:

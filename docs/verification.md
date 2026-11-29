@@ -1,112 +1,120 @@
 # Verification Report
 
-**Scope:** all uncommitted changes (spec 004, slices 004.1-004.5). Earlier specs were run through the test suite but not re-audited
-**Date:** 2026-11-29
+**Scope:** all uncommitted changes (spec 005, slices 005.1-005.5, and the fixes to the first run's nine findings). Earlier specs were run through the test suite but not re-audited
+**Date:** 2026-11-29 (second run)
 **Blockers:** 0
-**Major:** 0 open (1 found and fixed)
-**Minor:** 8
+**Major:** 0
+**Minor:** 3
 **Verdict:** PASS
-**Not verified:** real QStash (publishing, signatures, retry timing); Vercel, Neon and Upstash; CI on GitHub; a dependency audit (no tool installed)
+**Not verified:** a real email (SMTP or Resend) and how it looks in a mail client; real QStash, including a sweep schedule; a tick of the development worker's own 15-minute timer; a report from real research opened through the API; Vercel, Neon and Upstash; CI on GitHub; a dependency audit (no tool installed); the `Check yourself` step of each slice
 
-The tests were written in the same session as the code, so this is not an independent review.
-
-## Fixed in this run
-
-Finding 1 was fixed at the user's request: a failed save now counts as a failed attempt, and unpaired
-surrogates are removed from saved state as NUL is. Both tests failed first:
-`test_run_step_that_cannot_be_saved_fails_the_job_after_its_attempts` and
-`test_state_to_json_drops_characters_the_database_refuses`. No real paid run was made after the fix.
+The tests and code were written in the same session as this check, so this is not an independent review.
 
 ## Findings
 
-Findings as first reported; 1 is fixed.
-
 | # | Severity | Location | Finding | Why it matters | Remediation |
 |---|---|---|---|---|---|
-| 1 | major | `research/runner.py` `run_step` (save after a step) | An error while saving a finished step is not recorded: the lease stays, later deliveries are told it is busy, and the queue's deliveries run out. Reproduced with text the database refuses (a lone surrogate from a fake model): after 6 deliveries the job is still `running`, 3 attempts used | AC-JOB-5: a step that keeps failing must mark the job failed. The user sees a job running for ever, and each attempt pays for the model calls | Handle a failed save like a failed step (release the lease, fail on the last attempt); clean unstorable characters as NUL is cleaned |
-| 2 | minor | `providers/qstash_client.py` | Not confirmed that QStash honours `Retry-After` when `Upstash-Retry-Delay` is also set. If not, retries during another delivery's 300-second lease are used up in about 3 minutes | A job could stay `running` in production | Confirm against real QStash before hosting (007.7) |
-| 3 | minor | `research/runner.py`, `research/service.py` | Nothing sweeps jobs left pending or running when the queue gives up, or a process dies between saving a job and queuing it | Rare stuck jobs | Add a sweep with scheduled jobs (006) or operations (007) |
-| 4 | minor | `research/dedup.py` | A retried gather step compares with vectors kept by the failed attempt, so a source can be dropped as a repeat of one the retry did not collect (read) | Rarely one source fewer | Clear the run's vectors when a step is retried |
-| 5 | minor | `jobs/dependencies.py` | No test builds the real dispatcher behind the signed endpoints, or chooses the QStash queue | Wiring errors would show only in production | Add one end-to-end signed-call test |
-| 6 | minor | `research/service.py` `trigger` | A run is counted before the job is saved and queued, so a failed request still uses one | A user can lose runs during an outage | Give the run back on failure |
-| 7 | minor | `competitors/service.py` | A failed discovery cannot be requested again, and research asked for during discovery starts without saved pages | Delete and re-add is the only retry | Add a rediscover route |
-| 8 | minor | `docs/DESIGN_SPEC.md` last line | A shell command has been appended to the document (not part of spec 004) | Stray text | Remove it |
-| 9 | minor | `compose.yaml` worker | The development worker runs as root and does not reload on code changes | Local only | Set a user; documented restart |
+| 1 | minor | `src/reports/delivery.py`, `src/jobs/dispatch.py` | No automated test for truly concurrent deliveries, for giving up on a delivery whose last attempt died, or for the sweep run through the real dispatcher. All three behaved correctly in one-off probes (5 concurrent deliveries sent 1 email) | A later change could break them unnoticed | Turn the probes into tests |
+| 2 | minor | `src/reports/delivery.py` `queue_stranded` | A report older than 15 minutes that is between normal retries (for example after a queue backlog) can be queued a second time (read) | Its remaining attempts can be used closer together than 60 seconds; the limit of 3 still holds | Record the last attempt time and sweep on that |
+| 3 | minor | production setup | Nothing calls the sweep in production: the QStash schedule does not exist (G-42) | Lost report emails are not recovered there | Create it with hosting (007.7) |
 
-Known and unchanged: unused large packages against Vercel's size limit (007.5); relevance of sources (007.3; the real run included a careers page and an unrelated company).
+Known and unchanged: from spec 004, stuck research jobs are not swept; a retried gather step can drop a
+source; no test calls the real dispatcher through a signed endpoint; a run is counted before it is
+queued; a failed discovery cannot be requested again; the development worker runs as root and does not
+reload. Also: QStash `Retry-After` is unconfirmed; a failed address lookup is reported as an unsafe
+address (G-46); the local environment logs SQL values; unused large packages against Vercel's size
+limit (007.5); source relevance (007.3).
+
+Not part of this change: untracked skill folders under `.agents/skills/` and `.claude/skills/`. Leave
+them out of the spec 005 commits.
+
+## First run's findings
+
+| # | Finding | Now | Proof |
+|---|---|---|---|
+| 1 | Control characters in a competitor name stopped its emails | fixed | `test_deliver_name_with_a_control_character_is_sent`, `test_add_competitor_removes_control_characters_from_the_name` |
+| 2 | A report email that could not be queued was lost | fixed for development; production is finding 3 | `test_queue_stranded_sends_a_report_whose_job_could_not_queue_it` |
+| 3 | A delivery that died might not be retried | covered by the sweep; QStash itself unconfirmed | `test_queue_stranded_takes_up_a_delivery_that_died` |
+| 4 | Logs could hold the recipient's address | fixed | `test_deliver_failure_log_leaves_out_the_address`, `test_deliver_account_email_failure_is_not_raised` |
+| 5 | A name could repeat the report in its email | fixed | `test_deliver_name_like_the_body_marker_does_not_repeat_the_report` |
+| 6 | Rating a deleted report gave a 500 | fixed | `test_add_feedback_on_a_report_deleted_meanwhile_is_not_found` |
+| 7 | A late message could email an old report | fixed | `test_run_step_late_message_does_not_email_an_old_report` |
+| 8 | Outdated model description | fixed | read |
+| 9 | Stray command in the design spec | fixed | `git diff` is empty for it |
 
 ## Security (OWASP categories touched)
 
 | Category | Result |
 |---|---|
-| A01 Access control | Another user's competitor and job are 404; job endpoints refuse unsigned and forged calls (tests and HTTP probe) |
-| A02, secrets | Pattern scan of changed and untracked files: three hits, all dummy connection strings in `tests/unit/test_settings.py` (lines 17, 28, 36) |
-| A04 Insecure design | Daily limit holds under 15 concurrent calls; one report per job (unique constraint and lease) |
-| A05 Misconfiguration | Production refuses Celery and refuses to start without QStash values |
-| A07, signatures | HS256 only; issuer, expiry, address and body checked; no keys means every call is refused |
-| A08 Migrations | Two new migrations; upgrade, downgrade twice, upgrade again and `alembic check` pass on an empty database |
-| A09 Logging | No tokens logged. Local environment still logs SQL values, including report text (existing) |
-| A10 SSRF | Discovery moved to a job and keeps the safe transports; the address is still checked in the request |
+| A01 Access control | Another user's report is 404 for reading and rating; lists and search are limited to the owner. The delivery and sweep endpoints refuse unsigned calls |
+| A02, secrets | Pattern scan of changed and untracked files (skill folders excluded): no hits |
+| A03 Injection | Search text is a bound value. Email escapes raw HTML, leaves script links as text and loads no images |
+| A04 Insecure design | One rating per report; one email under concurrent deliveries; attempts capped, also with the sweep |
+| A05 Misconfiguration | Two new settings with safe defaults |
+| A06 Components | `pip check` finds no broken requirements; no vulnerability audit |
+| A08 Migrations | Three new migrations; upgrade, downgrade of all three, upgrade and `alembic check` pass on an empty database |
+| A09 Logging | Send failures log only the error type |
+| A10 SSRF | No new server-side fetch |
 
 ## Requirement map
 
 | ID | Requirement | Test that proves it | Status |
 |---|---|---|---|
-| AC-JOB-1 | 202 with job ID; another's competitor 404 | `test_trigger_owned_competitor_returns_pending_job`, `test_trigger_competitor_not_owned_returns_404_and_costs_nothing` | verified |
-| AC-JOB-2 | Limit gives 429, also concurrently | `test_trigger_after_daily_limit_returns_429`, `test_trigger_concurrent_calls_stop_at_daily_limit` | verified |
-| AC-JOB-3 | Bad or missing signature is 401, runs nothing | `test_job_endpoint_bad_signature_returns_401_and_runs_nothing`, `..._without_signing_keys_refuses_every_call` | verified with self-made signatures |
-| AC-JOB-4 | Delivering a step twice creates one report | `test_run_step_every_delivery_repeated_creates_one_report`, `test_run_step_delivered_twice_at_once_runs_once` | verified |
-| AC-JOB-5 | A step that keeps failing marks the job failed | `test_run_step_that_keeps_failing_fails_the_job_after_its_attempts`, `test_run_step_that_cannot_be_saved_fails_the_job_after_its_attempts` | verified |
-| AC-JOB-6 | Adding returns without waiting for discovery | `test_add_competitor_queues_discovery_and_does_not_wait` | verified |
-| AC-JOB-7 | A full run works locally through Celery | `test_celery_worker_runs_a_job_to_its_report`; one real run: 123s, 8 messages, one report | verified |
-| R-JOB-4 | Steps finish within 300s | `test_run_step_over_its_time_limit_is_a_failed_attempt`; longest real step about 31s | verified locally |
-| R-JOB-6 | Status moves and can be read | `test_run_step_whole_job_saves_one_report`, `test_list_jobs_returns_only_own_newest_first` | verified |
-| AC-STB-14 (revised) | No Tavily or Apify; Celery only for development | `test_no_references_to_removed_services`, `test_celery_is_not_needed_in_production` | verified |
+| R-REP-1 | One report per completed job, with source count and score | `test_run_step_whole_job_saves_one_report`, `test_run_step_every_delivery_repeated_creates_one_report` | verified |
+| R-REP-2 | Emailed with warnings; delivery time recorded | `test_deliver_sends_warnings_without_the_score`, `test_celery_worker_runs_a_job_to_its_report` | verified with a stand-in mail server |
+| R-REP-3 | A failed email is retried and never loses the report | `test_deliver_failed_email_keeps_the_report_and_is_retried`, `test_deliver_gives_up_after_its_attempts_and_keeps_the_report`, `test_sweep.py` | verified with a stand-in |
+| R-REP-4 | Users list, read and search their own reports | `test_list_reports_excludes_other_users`, `test_get_report_returns_content`, `test_search_reports_excludes_other_users` | verified |
+| R-REP-5 | One rating with an optional comment | `test_add_feedback_saves_it_and_shows_it_on_the_report`, `test_add_feedback_concurrent_ratings_save_one` | verified |
+| R-REP-6 | `quality_score` never returned | `test_responses_never_contain_quality_score` | verified |
+| AC-REP-1 | A completed job leads to one report and one email | `test_completed_job_leads_to_one_report_and_one_email` | verified with a stand-in |
+| AC-REP-2 | Paginated, newest first, no bodies | `test_list_reports_newest_first_without_content`, `test_list_reports_paginates` | verified |
+| AC-REP-3 | Search returns only the user's matches | `test_search_reports_returns_only_matches_newest_first`, `test_search_reports_excludes_other_users` | verified |
+| AC-REP-4 | Another user's report is 404 | `test_get_report_of_another_user_is_404`, `test_feedback_on_another_users_report_is_404` | verified |
+| AC-REP-5 | Second rating 409; outside 1-5 422 | `test_add_feedback_twice_is_409_and_keeps_the_first`, `test_add_feedback_invalid_body_is_422` | verified |
+| AC-REP-6 | No response contains `quality_score` | `test_responses_never_contain_quality_score` | verified |
+| AC-REP-7 | Fetched text is escaped in the email | `test_deliver_escapes_fetched_text`, `test_deliver_escapes_the_competitor_name` | verified |
+
+Tests reach no external service: outbound connections are refused by `tests/conftest.py`, and the
+mail server is replaced in every test that sends.
 
 ## Commands run
 
-After the fix:
+`venv/bin/pytest -q`
 
 ```
-$ venv/bin/pytest -q
-552 passed in 52.01s
-
-$ bash scripts/lint.sh
-All checks passed!
-179 files already formatted
+636 passed in 153.94s (0:02:33)
 ```
 
-Before the fix:
+`venv/bin/ruff check src tests`, then `bash scripts/lint.sh`
 
 ```
-$ venv/bin/pytest -q
-........................................................................ [ 78%]
-........................................................................ [ 91%]
-...............................................                          [100%]
-551 passed in 82.87s (0:01:22)
-
-$ venv/bin/ruff check src tests
 All checks passed!
-
-$ bash scripts/lint.sh
 All checks passed!
-179 files already formatted
+194 files already formatted
+```
 
-$ BASE_URL=http://localhost:8020 venv/bin/python scripts/smoke.py   # without SMOKE_RESEARCH
-0 failure(s)   (19 checks)
+`scripts/smoke.py` against the local app and the recreated worker, without research:
 
-HTTP probe, two users
-other user trigger 404 not_found
-anonymous trigger 401
-anonymous jobs 401
-bad id 422
-forged discovery 401
-other user's real job 404
-cleanup 204
+```
+0 failure(s)
+```
 
-Real run (approved, spends credits), through the local worker
-discovery ready 10
-trigger 202
-finished completed after 123s
-8 steps, one rewrite, 15 sources, about $0.066 in model calls, 1 report, no checkpoint left
+A sweep message sent to the running worker: `succeeded`, with nothing pending to queue.
+
+HTTP checks with a report saved straight into the local database for two temporary users, both deleted
+afterwards:
+
+```
+200 list            200 search hit     200 search miss      200 read own
+404 read other      404 rate other     422 rate 6           201 rate
+409 rate again      200 get rating
+```
+
+No response contained `quality_score` or `email_pending`.
+
+Migrations on a throwaway database: `upgrade head`, `downgrade a4c9e6f3b8d2`, `upgrade head`, then
+`alembic check`:
+
+```
+No new upgrade operations detected.
 ```

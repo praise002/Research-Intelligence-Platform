@@ -10,7 +10,12 @@ from fastapi import APIRouter, Depends
 from src.jobs.dependencies import get_job_dispatcher, signed_by_queue
 from src.jobs.dispatch import JobDispatcher
 from src.jobs.enums import JobTask
-from src.jobs.schemas import DiscoveryMessage, ResearchStepMessage
+from src.jobs.schemas import (
+    DiscoveryMessage,
+    ReportDeliveryMessage,
+    ReportSweepMessage,
+    ResearchStepMessage,
+)
 from src.schemas import ApiResponse, ErrorResponse, ValidationErrorResponse
 
 router = APIRouter()
@@ -53,3 +58,33 @@ async def run_discovery(
 ) -> ApiResponse[None]:
     await dispatcher.run(JobTask.discovery, message)
     return ApiResponse(message="Discovery handled")
+
+
+@router.post(
+    f"/{JobTask.report_delivery}",
+    response_model=ApiResponse[None],
+    summary="Email a finished report",
+    description="Called by the job queue only. A sent report is not sent again.",
+    responses=_errors,
+    dependencies=[Depends(signed_by_queue(JobTask.report_delivery))],
+)
+async def run_report_delivery(
+    message: ReportDeliveryMessage, dispatcher: Dispatcher
+) -> ApiResponse[None]:
+    await dispatcher.run(JobTask.report_delivery, message)
+    return ApiResponse(message="Delivery handled")
+
+
+@router.post(
+    f"/{JobTask.report_sweep}",
+    response_model=ApiResponse[None],
+    summary="Queue unsent report emails",
+    description="Called on a timer by the job queue only. Send an empty object.",
+    responses=_errors,
+    dependencies=[Depends(signed_by_queue(JobTask.report_sweep))],
+)
+async def run_report_sweep(
+    message: ReportSweepMessage, dispatcher: Dispatcher
+) -> ApiResponse[None]:
+    await dispatcher.run(JobTask.report_sweep, message)
+    return ApiResponse(message="Sweep handled")

@@ -11,7 +11,13 @@ from src.competitors.service import CompetitorService
 from src.db.database import session_factory
 from src.jobs.enums import JobTask
 from src.jobs.queue import JobQueue
-from src.jobs.schemas import DiscoveryMessage, ResearchStepMessage
+from src.jobs.schemas import (
+    DiscoveryMessage,
+    ReportDeliveryMessage,
+    ReportSweepMessage,
+    ResearchStepMessage,
+)
+from src.reports.delivery import ReportDeliveryService
 from src.research.clients import live_research_clients
 from src.research.runner import ResearchStepService
 from src.tracing import tracing_enabled
@@ -19,6 +25,8 @@ from src.tracing import tracing_enabled
 MESSAGES: dict[JobTask, type[BaseModel]] = {
     JobTask.research_step: ResearchStepMessage,
     JobTask.discovery: DiscoveryMessage,
+    JobTask.report_delivery: ReportDeliveryMessage,
+    JobTask.report_sweep: ReportSweepMessage,
 }
 
 Handler = Callable[[BaseModel], Awaitable[None]]
@@ -51,6 +59,17 @@ def build_dispatcher(redis: Redis, queue: JobQueue) -> JobDispatcher:
     async def discovery(message: DiscoveryMessage) -> None:
         await CompetitorService().run_discovery(message.competitor_id, session_factory)
 
+    async def report_delivery(message: ReportDeliveryMessage) -> None:
+        await ReportDeliveryService().deliver(message.report_id, session_factory)
+
+    async def report_sweep(message: ReportSweepMessage) -> None:
+        await ReportDeliveryService().queue_stranded(queue, session_factory)
+
     return JobDispatcher(
-        {JobTask.research_step: research_step, JobTask.discovery: discovery}
+        {
+            JobTask.research_step: research_step,
+            JobTask.discovery: discovery,
+            JobTask.report_delivery: report_delivery,
+            JobTask.report_sweep: report_sweep,
+        }
     )

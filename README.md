@@ -1,10 +1,11 @@
 # Automated Research & Competitive Intelligence Platform
 
-Tracks your competitors and (in later milestones) researches them and emails reports and alerts.
+Tracks your competitors, researches them and emails you reports. Scheduled research and alerts come in
+later milestones.
 See [the feature plan](docs/FEATURE_PLAN.md) for what exists and what is next.
 
-Working today: Google sign-in, profile, competitors with discovery of their key pages, and research
-that runs in the background. Reports are saved but cannot be read through the API yet.
+Working today: Google sign-in, profile, competitors with discovery of their key pages, research that
+runs in the background, and reports that can be read, searched and rated.
 
 ## Run locally
 

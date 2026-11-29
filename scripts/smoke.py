@@ -8,7 +8,8 @@ pages, so the Celery worker must be running. By default nothing here spends API
 credits or sends email.
 
 SMOKE_RESEARCH=1 also requests research and waits for it. That runs the real
-pipeline, which SPENDS API CREDITS and uses one of the user's daily runs.
+pipeline, which SPENDS API CREDITS, uses one of the user's daily runs and EMAILS
+THE REPORT to that user.
 """
 
 import os
@@ -23,6 +24,7 @@ TOKEN = os.environ.get("SMOKE_TOKEN")
 SITE = os.environ.get("SMOKE_SITE", "https://example.com")
 COMPETITORS = "/api/v1/competitors"
 RESEARCH = "/api/v1/research"
+REPORTS = "/api/v1/reports"
 UNWANTED = {"careers", "jobs", "contact", "login", "legal", "privacy", "terms"}
 RUN_RESEARCH = os.environ.get("SMOKE_RESEARCH") == "1"
 
@@ -62,6 +64,14 @@ def research(client: httpx.Client, competitor_id: str) -> None:
     job_url = f"{RESEARCH}/jobs/{triggered.json()['data']['job_id']}"
     job = wait_for(client, job_url, "status", {"pending", "running"}, 900)
     check("research completed", job, 200, job.json()["data"]["status"] == "completed")
+    listed = client.get(REPORTS)
+    reports = listed.json()["data"]
+    saved = [item for item in reports if item["competitor"]["id"] == competitor_id]
+    check("report listed", listed, 200, len(saved) == 1)
+    if saved:
+        report = client.get(f"{REPORTS}/{saved[0]['id']}")
+        hidden = "quality_score" not in report.text
+        check("read report, score hidden", report, 200, hidden)
 
 
 def main() -> int:
@@ -83,6 +93,19 @@ def main() -> int:
                 "/api/v1/jobs/research-step",
                 json={"job_id": str(uuid.uuid4()), "sequence": 0},
             ),
+            401,
+        )
+        check(
+            "unsigned delivery call refused",
+            anonymous.post(
+                "/api/v1/jobs/report-delivery",
+                json={"report_id": str(uuid.uuid4())},
+            ),
+            401,
+        )
+        check(
+            "unsigned sweep call refused",
+            anonymous.post("/api/v1/jobs/report-sweep", json={}),
             401,
         )
 
@@ -137,6 +160,17 @@ def main() -> int:
         )
         if RUN_RESEARCH:
             research(client, url.rsplit("/", 1)[1])
+        check("list reports", client.get(REPORTS), 200)
+        searched = client.get(REPORTS, params={"q": "pricing"})
+        check("search reports", searched, 200)
+        check(
+            "unknown report is not found", client.get(f"{REPORTS}/{uuid.uuid4()}"), 404
+        )
+        check(
+            "rating an unknown report refused",
+            client.post(f"{REPORTS}/{uuid.uuid4()}/feedback", json={"rating": 5}),
+            404,
+        )
         check("list jobs", client.get(f"{RESEARCH}/jobs"), 200)
         check(
             "research for an unknown competitor refused",

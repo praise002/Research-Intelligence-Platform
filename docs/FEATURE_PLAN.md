@@ -48,7 +48,8 @@ product. Where its stack differs from this file, this file wins. Older notes are
 | Models and first migration | All tables exist |
 | Providers | LLM, Serper, Redis, page extraction and Firecrawl tested offline |
 | Agent | The research pipeline runs end to end for real from a command, with checks, retries, cost totals and tracing |
-| Reports, alerts, schedule | Models and schemas only |
+| Reports | Saved, emailed, listed, searched and rated. No real report email sent yet |
+| Alerts, schedule | Models and schemas only |
 | Research API and jobs | Request research and read job status; jobs and page discovery run in the background. Not tried with real QStash |
 | Admin | Not started |
 | Tests, evals, CI | Tests and smoke test work; CI written but not yet run; no evals |
@@ -73,7 +74,7 @@ product. Where its stack differs from this file, this file wins. Older notes are
 | [006](specs/006-schedules-alerts.md) | Schedules and alerts | 005 |
 | [007](specs/007-operate.md) | Operate | 006 |
 
-Specs 003 and 004 are approved; 005-007 are drafts: approve each one before its first slice. Hosting is postponed to 007.
+Specs 003-005 are approved; 006 and 007 are drafts: approve each one before its first slice. Hosting is postponed to 007.
 
 ## Notes for later specs
 

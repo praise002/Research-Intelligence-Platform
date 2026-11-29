@@ -84,9 +84,10 @@ class Worker:
         self.delivered += 1
 
     async def drain(self, times_each: int = 1) -> None:
+        """Run every research step. Report deliveries are not research."""
         while self.delivered < len(self.queue.messages):
-            _, payload, _ = self.queue.messages[self.delivered]
-            for _ in range(times_each):
+            task, payload, _ = self.queue.messages[self.delivered]
+            for _ in range(times_each if task == JobTask.research_step else 0):
                 await self.deliver(uuid.UUID(payload["job_id"]), payload["sequence"])
             self.delivered += 1
 
@@ -176,14 +177,19 @@ async def test_run_step_whole_job_saves_one_report(start, job_queue, session_fac
     assert (report.user_id, report.competitor_id) == (job.user_id, job.competitor_id)
     assert report.sources_count > 0
     assert report.quality_score == 4.25
-    # gather, summarise, write, check, evaluate
-    assert [payload["sequence"] for _, payload, _ in job_queue.messages] == [
+    # gather, summarise, write, check, evaluate, then the email
+    assert [payload.get("sequence") for _, payload, _ in job_queue.messages] == [
         0,
         1,
         2,
         3,
         4,
+        None,
     ]
+    assert job_queue.messages[-1][:2] == (
+        JobTask.report_delivery,
+        {"report_id": str(report.id)},
+    )
     assert worker.llm.roles.count("query_generator") == 1
     assert worker.llm.roles.count("synthesis") == 1
 

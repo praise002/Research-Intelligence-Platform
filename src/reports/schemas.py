@@ -1,17 +1,49 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from src.competitors.schemas import CompetitorSummary
 from src.reports.enums import ReportStatus
+from src.schemas import PageParams
+
+
+class ReportListParams(PageParams):
+    """GET /reports: a page of the list, or of a search."""
+
+    q: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=200,
+        description=(
+            'Words to find in the report text. Supports "exact phrases", '
+            "`or` and `-word`."
+        ),
+    )
+
+    @field_validator("q", mode="before")
+    @classmethod
+    def clean_query(cls, value: object) -> object:
+        if isinstance(value, str):  # the database refuses NUL
+            return value.replace("\x00", " ").strip()
+        return value
 
 
 class FeedbackCreate(BaseModel):
     """POST /reports/{id}/feedback"""
 
-    rating: int = Field(ge=1, le=5)
-    comment: str | None = None
+    rating: int = Field(ge=1, le=5, strict=True, description="Stars, 1 to 5")
+    comment: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("comment", mode="before")
+    @classmethod
+    def clean_comment(cls, value: object) -> object:
+        """A blank comment is no comment."""
+        if not isinstance(value, str):
+            return value
+        # The database refuses NUL and unpaired surrogates.
+        storable = value.replace("\x00", "").encode("utf-8", "ignore").decode()
+        return storable.strip() or None
 
 
 class FeedbackRead(BaseModel):
