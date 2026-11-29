@@ -11,6 +11,7 @@ Each role's provider and model come from settings. No LangChain here.
   - call_summariser()       → QUERY_GENERATOR_*  summarises one source
   - call_factuality_check() → QUERY_GENERATOR_*  checks the report's claims
   - call_relevance_check()  → QUERY_GENERATOR_*  spots off-topic sources
+  - call_change_detector()  → QUERY_GENERATOR_*  finds changes for alerts
 
 Retries happen here only (the SDK's own are off) and only for failures that can
 pass: connection errors, timeouts, rate limits and server errors. After those
@@ -35,6 +36,7 @@ from pydantic import BaseModel
 from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
 from src.agent.schemas import (
+    ChangesOutput,
     EvaluationOutput,
     FactualityOutput,
     QueryGeneratorOutput,
@@ -379,6 +381,18 @@ class LLMClient:
             user_message=sources,
             max_tokens=settings.MAX_TOKENS_QUERIES,
             parse=partial(parse_json, RelevanceOutput),
+        )
+
+    async def call_change_detector(
+        self, system_prompt: str, sources: str
+    ) -> ChangesOutput:
+        """One cheap call that names the important changes in new sources."""
+        return await self._call_validated(
+            role="query_generator",
+            system_prompt=system_prompt,
+            user_message=sources,
+            max_tokens=settings.MAX_TOKENS_CHANGES,
+            parse=partial(parse_json, ChangesOutput),
         )
 
     async def close(self) -> None:

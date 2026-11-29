@@ -11,10 +11,12 @@ from src.jobs.dependencies import get_job_dispatcher, signed_by_queue
 from src.jobs.dispatch import JobDispatcher
 from src.jobs.enums import JobTask
 from src.jobs.schemas import (
+    AlertDeliveryMessage,
     DiscoveryMessage,
     ReportDeliveryMessage,
     ReportSweepMessage,
     ResearchStepMessage,
+    ScheduleDispatchMessage,
 )
 from src.schemas import ApiResponse, ErrorResponse, ValidationErrorResponse
 
@@ -78,7 +80,7 @@ async def run_report_delivery(
 @router.post(
     f"/{JobTask.report_sweep}",
     response_model=ApiResponse[None],
-    summary="Queue unsent report emails",
+    summary="Queue unsent report and alert emails",
     description="Called on a timer by the job queue only. Send an empty object.",
     responses=_errors,
     dependencies=[Depends(signed_by_queue(JobTask.report_sweep))],
@@ -88,3 +90,33 @@ async def run_report_sweep(
 ) -> ApiResponse[None]:
     await dispatcher.run(JobTask.report_sweep, message)
     return ApiResponse(message="Sweep handled")
+
+
+@router.post(
+    f"/{JobTask.schedule_dispatch}",
+    response_model=ApiResponse[None],
+    summary="Start due research",
+    description="Called on a timer by the job queue only. Send an empty object.",
+    responses=_errors,
+    dependencies=[Depends(signed_by_queue(JobTask.schedule_dispatch))],
+)
+async def run_schedule_dispatch(
+    message: ScheduleDispatchMessage, dispatcher: Dispatcher
+) -> ApiResponse[None]:
+    await dispatcher.run(JobTask.schedule_dispatch, message)
+    return ApiResponse(message="Dispatch handled")
+
+
+@router.post(
+    f"/{JobTask.alert_delivery}",
+    response_model=ApiResponse[None],
+    summary="Email an alert",
+    description="Called by the job queue only. A sent alert is not sent again.",
+    responses=_errors,
+    dependencies=[Depends(signed_by_queue(JobTask.alert_delivery))],
+)
+async def run_alert_delivery(
+    message: AlertDeliveryMessage, dispatcher: Dispatcher
+) -> ApiResponse[None]:
+    await dispatcher.run(JobTask.alert_delivery, message)
+    return ApiResponse(message="Delivery handled")

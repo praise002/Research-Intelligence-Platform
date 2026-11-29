@@ -6,6 +6,7 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.responses import RedirectResponse
 from fastapi.routing import APIRoute
 
+from src.alerts.router import router as alerts_router
 from src.auth.redis import RedisService
 from src.auth.router import router as auth_router
 from src.competitors.router import router as competitors_router
@@ -18,6 +19,7 @@ from src.profile.router import router as profile_router
 from src.providers.redis_client import create_redis
 from src.reports.router import router as reports_router
 from src.research.router import router as research_router
+from src.schedule.router import router as schedule_router
 from src.schemas import ValidationErrorResponse
 from src.tracing import configure_tracing
 
@@ -74,7 +76,11 @@ app.include_router(
     research_router, prefix=f"/api/{VERSION}/research", tags=["Research"]
 )
 app.include_router(reports_router, prefix=f"/api/{VERSION}/reports", tags=["Reports"])
+app.include_router(alerts_router, prefix=f"/api/{VERSION}/alerts", tags=["Alerts"])
 app.include_router(jobs_router, prefix=f"/api/{VERSION}/jobs", tags=["Jobs"])
+app.include_router(
+    schedule_router, prefix=f"/api/{VERSION}/schedule", tags=["Schedule"]
+)
 
 
 def custom_openapi():

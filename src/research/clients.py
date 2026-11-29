@@ -33,6 +33,8 @@ async def live_research_clients(redis: Redis) -> AsyncIterator[ResearchClients]:
             extractor=CachedExtractor(pages, cache),
             deduplicator=VectorDeduplicator(embedder, session_factory),
             community=community,
+            fresh_search=serper,
+            fresh_extractor=pages,
         )
     finally:
         for client in (llm, embedder, serper, firecrawl, pages, *community):

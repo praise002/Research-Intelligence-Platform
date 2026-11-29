@@ -24,5 +24,18 @@ class ReportDeliveryMessage(BaseModel):
     report_id: UUID
 
 
+class AlertDeliveryMessage(BaseModel):
+    """Email an alert to its owner."""
+
+    alert_id: UUID
+
+
 class ReportSweepMessage(BaseModel):
-    """Queue the reports whose email was left behind. Sent on a timer, empty."""
+    """
+    Queue the report and alert emails that were left behind. Sent on a timer,
+    empty.
+    """
+
+
+class ScheduleDispatchMessage(BaseModel):
+    """Start the research that schedules are due for. Sent on a timer, empty."""

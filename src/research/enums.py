@@ -12,6 +12,7 @@ class JobStatus(StrEnum):
     running = "running"
     completed = "completed"
     failed = "failed"
+    cancelled = "cancelled"  # still waiting its turn when the schedule was paused
 
 
 class TriggerSource(StrEnum):

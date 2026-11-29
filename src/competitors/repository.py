@@ -48,6 +48,19 @@ class CompetitorRepository(BaseRepository[Competitor]):
         )
         return list(result.all())
 
+    async def list_all_with_sources(
+        self, user_id: uuid.UUID, session: AsyncSession
+    ) -> list[Competitor]:
+        """Every competitor of a user, as research needs them."""
+        result = await session.exec(
+            select(Competitor)
+            .where(Competitor.user_id == user_id)
+            .order_by(Competitor.created_at, Competitor.id)  # type: ignore[arg-type]
+            .options(selectinload(Competitor.competitor_sources))  # type: ignore[arg-type]
+            .execution_options(populate_existing=True)
+        )
+        return list(result.all())
+
     async def count_by_user(self, user_id: uuid.UUID, session: AsyncSession) -> int:
         result = await session.exec(
             select(func.count())

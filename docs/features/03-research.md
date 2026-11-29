@@ -58,7 +58,7 @@ draft with its evidence attached, not a verdict.
 | Sources from the competitor's pages, web search, news, reviews, Reddit, Hacker News, Bluesky | X, LinkedIn and other social networks (not planned) |
 | Checks on sources and on the report | Emailing reports: see [04 Reports](04-reports.md) |
 | Running in the background, with retries, and saving the report | Cancelling a job (not planned yet) |
-| Model cost in the logs; LangSmith traces, when switched on | Schedules and alerts (spec 006), evaluation datasets (spec 007) |
+| Model cost in the logs; LangSmith traces, when switched on | Schedules and alerts (see [05](05-schedules-alerts.md)), evaluation datasets (spec 007) |
 
 ## How it works
 
@@ -147,7 +147,8 @@ could not run, or a report below the quality bar. The score itself is never show
    returned. If the queue cannot be reached, the job is marked failed and the request fails. The run
    still counts.
 
-A job is `pending`, then `running`, then `completed` or `failed`.
+A job is `pending`, then `running`, then `completed` or `failed`. A job started by a timer can also be
+`cancelled`, if its [schedule is paused](05-schedules-alerts.md#pausing) while it waits its turn.
 
 ### Queues
 

@@ -1,11 +1,13 @@
 # Automated Research & Competitive Intelligence Platform
 
-Tracks your competitors, researches them and emails you reports. Scheduled research and alerts come in
-later milestones.
+Tracks your competitors, researches them and emails you reports and alerts. Admin tools, evaluations,
+privacy tools and hosting come in a later milestone.
 See [the feature plan](docs/FEATURE_PLAN.md) for what exists and what is next.
 
 Working today: Google sign-in, profile, competitors with discovery of their key pages, research that
-runs in the background, and reports that can be read, searched and rated.
+runs in the background, reports that can be read, searched and rated, research on a schedule, and
+daily alerts about important changes. Scheduled research and alerts have not yet run against the real
+services.
 
 ## Run locally
 
@@ -23,7 +25,8 @@ Migrations run when the API container starts.
 
 Background jobs (page discovery and research) run in the `worker` container with Celery. It does not
 reload on code changes: `docker compose restart worker`. **Requesting research there calls the real
-AI and search services and spends credits.**
+AI and search services and spends credits.** An active schedule does the same by itself, and sends
+email.
 
 ### Calling protected routes without a frontend
 

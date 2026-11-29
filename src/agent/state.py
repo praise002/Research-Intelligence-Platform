@@ -67,6 +67,14 @@ class Source(TypedDict):
     is_post: NotRequired[bool]
 
 
+class Change(TypedDict):
+    """One important change an alert scan found."""
+
+    signal_type: str  # a SignalType
+    summary: str
+    source_url: str
+
+
 class ResearchState(TypedDict):
     """
     Full state passed between all nodes in the LangGraph graph.
@@ -151,6 +159,13 @@ class ResearchState(TypedDict):
     is_graded: bool  # False when no model could grade the report
     needs_retry: bool  # True sends the report back to synthesis
     output_failures: list[str]  # rule-based checks the latest report failed
+
+    # ── Alert scans only
+    last_report: NotRequired[str]
+    known_alerts: NotRequired[list[str]]  # already sent, newest first
+    seen_sources: NotRequired[dict[str, str]]  # address key to fingerprint
+    new_fingerprints: NotRequired[dict[str, str]]  # saved when the scan is
+    changes: NotRequired[list[Change]]
 
     # ── Shown at the top of the final report
     # Non-empty if source_count < MIN_SOURCE_COUNT — prepended to delivered report.

@@ -11,22 +11,26 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.agent.clients import ResearchClients
 from src.agent.graph import run_research
-from src.agent.state import ResearchState, new_state
-from src.agent.steps import FIRST_STEP, state_to_json
+from src.agent.state import ResearchState
 from src.competitors.models import Competitor
-from src.competitors.pipes import rank_pages
 from src.competitors.repository import CompetitorRepository
 from src.config import settings
 from src.exceptions import NotFound, RateLimitExceeded, ServiceError
 from src.jobs.queue import JobQueue
 from src.providers.redis_client import RedisClient
 from src.providers.usage import Usage, measure_usage
-from src.research.enums import JobStatus, JobType, TriggerSource
+from src.research.creation import add_job
+from src.research.enums import JobStatus, TriggerSource
 from src.research.models import Job, JobCheckpoint
-from src.research.pipes import publish_step
+from src.research.pipes import initial_state, publish_step
 from src.research.repository import JobCheckpointRepository, JobRepository
 
+# A day starts with the first run and lasts 24 hours (R-JOB-2).
 DAY_SECONDS = 86_400
+
+
+def _limit_key(user_id: uuid.UUID) -> str:
+    return f"rate_limit:research:{user_id}"
 
 
 @dataclass(frozen=True)
@@ -63,41 +67,83 @@ class ResearchService:
         if not competitor or competitor.user_id != user_id:
             raise NotFound("Competitor not found")
 
-        # A day starts with the first run and lasts 24 hours (R-JOB-2).
-        used = await redis.increment(f"rate_limit:research:{user_id}", ttl=DAY_SECONDS)
+        used = await redis.increment(_limit_key(user_id), ttl=DAY_SECONDS)
         if used > settings.ON_DEMAND_JOBS_PER_DAY:
             raise RateLimitExceeded("You have used all your research runs for today")
 
-        job = await self.job_repo.create(
-            Job(
-                user_id=user_id,
-                competitor_id=competitor_id,
-                job_type=JobType.on_demand,
-            ),
-            session,
-        )
-        checkpoint = JobCheckpoint(
-            job_id=job.id,
-            step=FIRST_STEP,
-            state=state_to_json(self._initial_state(competitor, job.id)),
-        )
-        await self.checkpoint_repo.add(checkpoint, session)
+        [job] = await self._start([competitor], queue, session)
+        return job
+
+    async def run_all(
+        self,
+        user_id: uuid.UUID,
+        redis: RedisClient,
+        queue: JobQueue,
+        session: AsyncSession,
+    ) -> tuple[list[Job], int]:
+        """
+        Run now (R-SCH-3): an on-demand job for every competitor, each using one
+        of the daily runs. With too few left, none starts and none is used (D38).
+        Returns the queued jobs and the number of competitors.
+        """
+        competitors = await self.competitor_repo.list_all_with_sources(user_id, session)
+        if not competitors:
+            return [], 0
+        count = len(competitors)
+        used = await redis.increment(_limit_key(user_id), DAY_SECONDS, amount=count)
+        if used > settings.ON_DEMAND_JOBS_PER_DAY:
+            await redis.increment(_limit_key(user_id), DAY_SECONDS, amount=-count)
+            raise RateLimitExceeded(
+                f"Running all {count} competitors needs more research runs than "
+                "you have left today"
+            )
+        return await self._start(competitors, queue, session), count
+
+    async def _start(
+        self, competitors: list[Competitor], queue: JobQueue, session: AsyncSession
+    ) -> list[Job]:
+        """
+        Save a job for each competitor, then queue them. The ones that cannot be
+        queued are marked failed; if none could be, the queue's error is raised.
+        """
+        added = [
+            await add_job(
+                competitor,
+                TriggerSource.api,
+                None,
+                self.job_repo,
+                self.checkpoint_repo,
+                session,
+            )
+            for competitor in competitors
+        ]
         await session.commit()
 
-        try:
-            await publish_step(queue, job.id, 0)
-        except ServiceError:
+        queued: list[Job] = []
+        for job, _ in added:
+            try:
+                await publish_step(queue, job.id, 0)
+            except ServiceError:
+                await self._fail_unqueued(added[len(queued) :], session)
+                if not queued:
+                    raise
+                break
+            await self.checkpoint_repo.mark_published(job.id, 0, session)
+            await session.commit()
+            queued.append(job)
+        return queued
+
+    async def _fail_unqueued(
+        self, added: list[tuple[Job, JobCheckpoint]], session: AsyncSession
+    ) -> None:
+        for job, checkpoint in added:
             await self.checkpoint_repo.delete(checkpoint, session)
             await self.job_repo.update(
                 job,
                 {"status": JobStatus.failed, "completed_at": datetime.now(UTC)},
                 session,
             )
-            await session.commit()
-            raise
-        await self.checkpoint_repo.mark_published(job.id, 0, session)
         await session.commit()
-        return job
 
     async def list_jobs(
         self, user_id: uuid.UUID, limit: int, offset: int, session: AsyncSession
@@ -125,26 +171,9 @@ class ResearchService:
         competitor = await self.competitor_repo.get_by_id(competitor_id, session)
         if not competitor:
             raise NotFound("Competitor not found")
-        state = self._initial_state(competitor, uuid.uuid4())
+        state = initial_state(competitor, uuid.uuid4(), TriggerSource.api)
         # A run takes minutes: no transaction stays open while it does.
         await session.commit()
         with measure_usage() as usage:
             result = await run_research(state, clients)
         return ResearchRun(state=result, usage=usage)
-
-    def _initial_state(
-        self, competitor: Competitor, job_id: uuid.UUID
-    ) -> ResearchState:
-        return new_state(
-            competitor_id=competitor.id,
-            competitor_name=competitor.name,
-            competitor_url=competitor.main_url,
-            user_id=competitor.user_id,
-            job_id=job_id,
-            trigger_source=TriggerSource.api,
-            saved_pages=rank_pages(
-                (source.url for source in competitor.competitor_sources),
-                competitor.main_url,
-                settings.SAVED_PAGE_LIMIT,
-            ),
-        )

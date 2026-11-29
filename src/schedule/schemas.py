@@ -1,51 +1,64 @@
 from datetime import datetime, time
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, field_validator
 
-from src.schedule.enums import ScheduleFrequency, ScheduleStatus
+from src.research.enums import JobStatus
+from src.schedule.enums import ScheduleFrequency, ScheduleStatus, Weekday
+from src.schedule.pipes import known_timezones
 
 
 class ScheduleUpdate(BaseModel):
     """
-    PATCH /schedule — all fields optional.
-    Validation: day_of_week is rejected when frequency is 'daily'.
+    PATCH /schedule. A field may be left out, but none can be set to null.
+    The rule that a daily schedule has no weekday needs the saved schedule too,
+    so the service checks it.
     """
 
     frequency: ScheduleFrequency | None = None
-    day_of_week: str | None = None
-    scheduled_time: time | None = None
+    day_of_week: Weekday | None = None
+    scheduled_time: time | None = None  # local to `timezone`, to the minute
     timezone: str | None = None
     status: ScheduleStatus | None = None  # pause / resume
 
-    @model_validator(mode="after")
-    def reject_day_of_week_when_daily(self) -> "ScheduleUpdate":
-        if self.frequency == ScheduleFrequency.daily and self.day_of_week is not None:
-            raise ValueError("day_of_week must not be set when frequency is 'daily'")
-        return self
+    @field_validator("*", mode="before")
+    @classmethod
+    def reject_null(cls, value: object) -> object:
+        if value is None:
+            raise ValueError("Cannot be null")
+        return value
+
+    @field_validator("scheduled_time")
+    @classmethod
+    def require_local_minutes(cls, value: time) -> time:
+        if value.tzinfo or value.second or value.microsecond:
+            raise ValueError("Use HH:MM, with the zone given in timezone")
+        return value
+
+    @field_validator("timezone")
+    @classmethod
+    def require_known_timezone(cls, value: str) -> str:
+        if value not in known_timezones():
+            raise ValueError("Unknown time zone; use a name such as Africa/Lagos")
+        return value
 
 
 class ScheduleRead(BaseModel):
-    """GET /schedule — current settings for the authenticated user."""
+    """The timestamps are null while the user has never saved a schedule."""
 
-    id: UUID
     frequency: ScheduleFrequency
-    day_of_week: str | None
+    day_of_week: Weekday | None
     scheduled_time: time
     timezone: str
     status: ScheduleStatus
-    created_at: datetime
-    updated_at: datetime
+    created_at: datetime | None
+    updated_at: datetime | None
 
     model_config = ConfigDict(from_attributes=True)
 
 
 class ScheduleRunResponse(BaseModel):
-    """
-    POST /schedule/run-now — starts the scheduled fan-out immediately.
-    Returns one job_id per competitor in the user's list.
-    """
+    """POST /schedule/run-now: one job per competitor that could be queued."""
 
     job_ids: list[UUID]
-    status: str  # always "pending" at creation
-    message: str  # e.g. "Research started for 3 competitors. You'll receive emails when done."
+    status: JobStatus = JobStatus.pending

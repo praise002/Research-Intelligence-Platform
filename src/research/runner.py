@@ -17,10 +17,14 @@ from datetime import UTC, datetime, timedelta
 
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from src.agent.changes import fingerprint
 from src.agent.clients import ResearchClients
 from src.agent.enums import ResearchStep
+from src.agent.nodes import SCAN_SOURCE_CHARS
 from src.agent.state import ResearchState
 from src.agent.steps import run_step, state_from_json, state_to_json
+from src.alerts.models import Alert
+from src.alerts.repository import AlertRepository, ScanSourceRepository
 from src.config import settings
 from src.custom_logging import get_logger
 from src.exceptions import ResearchJobError, ServiceError
@@ -65,10 +69,14 @@ class ResearchStepService:
         job_repo: JobRepository | None = None,
         checkpoint_repo: JobCheckpointRepository | None = None,
         report_repo: ReportRepository | None = None,
+        alert_repo: AlertRepository | None = None,
+        scan_source_repo: ScanSourceRepository | None = None,
     ) -> None:
         self.job_repo = job_repo or JobRepository()
         self.checkpoint_repo = checkpoint_repo or JobCheckpointRepository()
         self.report_repo = report_repo or ReportRepository()
+        self.alert_repo = alert_repo or AlertRepository()
+        self.scan_source_repo = scan_source_repo or ScanSourceRepository()
 
     async def run_step(
         self,
@@ -87,7 +95,7 @@ class ResearchStepService:
         if unpublished is not None:
             await self._publish(job_id, unpublished, queue, session_factory)
         if claim is None:
-            if unpublished is None:  # the report may be saved but not queued
+            if unpublished is None:  # saved, but its emails may not be queued
                 await self._queue_delivery(job_id, queue, session_factory)
             return
 
@@ -194,7 +202,7 @@ class ResearchStepService:
         next_step: ResearchStep | None,
         session: AsyncSession,
     ) -> bool:
-        """The finished step and, after the last, the report, in one transaction."""
+        """The finished step and, after the last, its results, in one transaction."""
         checkpoint = await self._owned(claim, session)
         if checkpoint is None:
             return False
@@ -210,21 +218,10 @@ class ResearchStepService:
         else:
             job = await self.job_repo.get_by_id(claim.job_id, session)
             final = state_to_json(state)
-            await self.report_repo.create(
-                Report(
-                    user_id=job.user_id,
-                    competitor_id=job.competitor_id,
-                    job_id=job.id,
-                    content=final["report_content"],
-                    quality_score=state["quality_score"]
-                    if state["is_graded"]
-                    else None,
-                    sources_count=len(state["validated_sources"]),
-                    status=ReportStatus.completed,
-                    email_pending=True,
-                ),
-                session,
-            )
+            if claim.step == ResearchStep.scan:
+                await self._save_alerts(job, final, session)
+            else:
+                await self._save_report(job, state, final, session)
             await self.job_repo.update(
                 job,
                 {"status": JobStatus.completed, "completed_at": datetime.now(UTC)},
@@ -233,6 +230,52 @@ class ResearchStepService:
             await self.checkpoint_repo.delete(checkpoint, session)
         await session.commit()
         return True
+
+    async def _save_report(
+        self, job: Job, state: ResearchState, final: dict, session: AsyncSession
+    ) -> None:
+        await self.report_repo.create(
+            Report(
+                user_id=job.user_id,
+                competitor_id=job.competitor_id,
+                job_id=job.id,
+                content=final["report_content"],
+                quality_score=state["quality_score"] if state["is_graded"] else None,
+                sources_count=len(state["validated_sources"]),
+                status=ReportStatus.completed,
+                email_pending=True,
+            ),
+            session,
+        )
+        # Where later scans start from. A page here may come from the cache, so it
+        # never replaces what a scan has read since.
+        await self.scan_source_repo.remember(
+            job.competitor_id,
+            {
+                source["url"]: fingerprint(source["content"][:SCAN_SOURCE_CHARS])
+                for source in final["validated_sources"]
+            },
+            session,
+            replace=False,
+        )
+
+    async def _save_alerts(self, job: Job, final: dict, session: AsyncSession) -> None:
+        for change in final.get("changes", []):
+            await self.alert_repo.create(
+                Alert(
+                    user_id=job.user_id,
+                    competitor_id=job.competitor_id,
+                    job_id=job.id,
+                    signal_type=change["signal_type"],
+                    content=change["summary"],
+                    source_url=change["source_url"],
+                    email_pending=True,
+                ),
+                session,
+            )
+        await self.scan_source_repo.remember(
+            job.competitor_id, final.get("new_fingerprints", {}), session
+        )
 
     async def _record_failure(
         self, claim: Claim, final: bool, session: AsyncSession
@@ -278,17 +321,20 @@ class ResearchStepService:
     async def _queue_delivery(
         self, job_id: uuid.UUID, queue: JobQueue, session_factory: SessionFactory
     ) -> None:
-        """Ask for the job's report to be emailed, if that has not been tried."""
+        """Ask for the job's report or alerts to be emailed, if not yet tried."""
         async with session_factory() as session:
             report = await self.report_repo.get_unsent_by_job(job_id, session)
-        if report is None:
-            return
-        try:
-            await queue.publish(
-                JobTask.report_delivery,
-                {"report_id": str(report.id)},
-                dedup_id=f"delivery-{report.id}",
-            )
-        except ServiceError as exc:
-            # Delivering the current message again sends this one.
-            raise JobStepFailed() from exc
+            alert_ids = await self.alert_repo.list_unsent_by_job(job_id, session)
+        messages = [
+            (JobTask.alert_delivery, "alert_id", alert_id) for alert_id in alert_ids
+        ]
+        if report is not None:
+            messages.append((JobTask.report_delivery, "report_id", report.id))
+        for task, key, record_id in messages:
+            try:
+                await queue.publish(
+                    task, {key: str(record_id)}, dedup_id=f"delivery-{record_id}"
+                )
+            except ServiceError as exc:
+                # Delivering the current message again sends this one.
+                raise JobStepFailed() from exc

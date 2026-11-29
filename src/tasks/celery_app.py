@@ -4,7 +4,8 @@ Celery, so nothing else may import this module at load time.
 
     celery -A src.tasks.celery_app worker --beat --loglevel=info
 
-`--beat` also runs the timer for the report sweep; only one process may have it.
+`--beat` also runs the timers for the report sweep and for scheduled research;
+only one process may have it.
 """
 
 import asyncio
@@ -45,7 +46,12 @@ app.conf.beat_schedule = {
         "task": RUN_JOB,
         "schedule": settings.DELIVERY_SWEEP_INTERVAL_SECONDS,
         "args": [str(JobTask.report_sweep), {}],
-    }
+    },
+    "schedule-dispatch": {
+        "task": RUN_JOB,
+        "schedule": settings.SCHEDULE_GROUP_INTERVAL_MINUTES * 60,
+        "args": [str(JobTask.schedule_dispatch), {}],
+    },
 }
 
 

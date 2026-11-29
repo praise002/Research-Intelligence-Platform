@@ -25,6 +25,8 @@ SITE = os.environ.get("SMOKE_SITE", "https://example.com")
 COMPETITORS = "/api/v1/competitors"
 RESEARCH = "/api/v1/research"
 REPORTS = "/api/v1/reports"
+SCHEDULE = "/api/v1/schedule"
+ALERTS = "/api/v1/alerts"
 UNWANTED = {"careers", "jobs", "contact", "login", "legal", "privacy", "terms"}
 RUN_RESEARCH = os.environ.get("SMOKE_RESEARCH") == "1"
 
@@ -108,12 +110,41 @@ def main() -> int:
             anonymous.post("/api/v1/jobs/report-sweep", json={}),
             401,
         )
+        check(
+            "unsigned dispatch call refused",
+            anonymous.post("/api/v1/jobs/schedule-dispatch", json={}),
+            401,
+        )
+        check(
+            "unsigned alert delivery call refused",
+            anonymous.post(
+                "/api/v1/jobs/alert-delivery", json={"alert_id": str(uuid.uuid4())}
+            ),
+            401,
+        )
+        check("alerts need a token", anonymous.get(ALERTS), 401)
+        # Never called with a token here: it would research every competitor.
+        check("run now needs a token", anonymous.post(f"{SCHEDULE}/run-now"), 401)
 
     with httpx.Client(base_url=BASE_URL, timeout=60, headers=auth) as client:
         check("read profile", client.get("/api/v1/profile"), 200)
         check(
             "profile name cannot be null",
             client.patch("/api/v1/profile", json={"first_name": None}),
+            422,
+        )
+
+        check("read schedule", client.get(SCHEDULE), 200)
+        check(
+            "unknown time zone refused",
+            client.patch(SCHEDULE, json={"timezone": "Mars/Olympus"}),
+            422,
+        )
+        check(
+            "weekday on a daily schedule refused",
+            client.patch(
+                SCHEDULE, json={"frequency": "daily", "day_of_week": "Friday"}
+            ),
             422,
         )
 
@@ -171,6 +202,8 @@ def main() -> int:
             client.post(f"{REPORTS}/{uuid.uuid4()}/feedback", json={"rating": 5}),
             404,
         )
+        check("list alerts", client.get(ALERTS, params={"limit": 5}), 200)
+        check("unknown alert is not found", client.get(f"{ALERTS}/{uuid.uuid4()}"), 404)
         check("list jobs", client.get(f"{RESEARCH}/jobs"), 200)
         check(
             "research for an unknown competitor refused",

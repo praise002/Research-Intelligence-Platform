@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Optional
 from sqlmodel import Column, DateTime, Field, Relationship, func
 
 from src.db.base import SQLModel
-from src.schedule.enums import ScheduleFrequency, ScheduleStatus
+from src.schedule.enums import ScheduleFrequency, ScheduleStatus, Weekday
 
 if TYPE_CHECKING:
     from src.auth.models import User
@@ -32,10 +32,21 @@ class Schedule(SQLModel, table=True):
     frequency: ScheduleFrequency = Field(
         default=ScheduleFrequency.weekly
     )  # "weekly" | "daily"
-    day_of_week: str | None = Field(default="Monday")  # used when frequency == "weekly"
+    day_of_week: str | None = Field(default=Weekday.monday)  # weekly only
     scheduled_time: time = Field(default=time(8, 0))  # e.g. 08:00
     timezone: str = Field(default="UTC")  # e.g. "Africa/Lagos", "Europe/London"
-    status: ScheduleStatus = Field(default=ScheduleStatus.active)  # "active" | "paused"
+    # Off until the user turns it on: a run spends credits and sends email (D36).
+    status: ScheduleStatus = Field(default=ScheduleStatus.paused)
+    # When it is next due, in UTC; null while paused.
+    next_run_at: datetime | None = Field(
+        default=None,
+        index=True,
+        sa_type=DateTime(timezone=True),  # type: ignore[call-overload]
+    )
+    last_run_at: datetime | None = Field(  # when it last started research
+        default=None,
+        sa_type=DateTime(timezone=True),  # type: ignore[call-overload]
+    )
     created_at: datetime | None = Field(
         default=None,
         sa_column=Column(

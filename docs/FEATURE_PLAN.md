@@ -2,7 +2,8 @@
 
 The full product is being built; there is no separate MVP release. `DESIGN_SPEC.md` describes the
 product. Where its stack differs from this file, this file wins. Older notes are in `rough/`
-(not tracked by git) and are reference only.
+(not tracked by git) and are reference only. A plan for each feature, built and unbuilt, with a
+review of the code, is in [plans/](plans/README.md).
 
 ## Stack
 
@@ -49,7 +50,7 @@ product. Where its stack differs from this file, this file wins. Older notes are
 | Providers | LLM, Serper, Redis, page extraction and Firecrawl tested offline |
 | Agent | The research pipeline runs end to end for real from a command, with checks, retries, cost totals and tracing |
 | Reports | Saved, emailed, listed, searched and rated. No real report email sent yet |
-| Alerts, schedule | Models and schemas only |
+| Alerts, schedule | Scheduled runs, daily alert scans and reading alerts. Nothing run for real yet |
 | Research API and jobs | Request research and read job status; jobs and page discovery run in the background. Not tried with real QStash |
 | Admin | Not started |
 | Tests, evals, CI | Tests and smoke test work; CI written but not yet run; no evals |
@@ -81,5 +82,5 @@ Specs 003-006 are approved; 007 is a draft: approve it before its first slice. H
 - **003:** build the graph against fake providers first. Keep two loop counters (`loop_count`, `eval_retry_count`). Use `JobType` names (D3). The evaluator grades the formatted report; retries return to the synthesiser with feedback to synthesiser and formatter (D4). Prompts are `build_<use_case>_prompt()` functions (D6). `trigger_source` maps to `JobType` in code (D7). Cheap tasks go to the cheap model. Input guards run before any model sees fetched text. pgvector handles deduplication and the similar-query cache (D12), which needs an embedding model and a migration. Fetched URLs need the same private-address checks as R-12. Cache search and page results to save credits. Retire the prompt YAML files.
 - **004:** QStash calls signed endpoints; verify the signature (Celery runs the same steps in development). The job row is the source of truth. Each step finishes within Vercel's 300-second limit, saves its result and publishes the next step. Delivery can repeat, so every step must be safe to run twice. Watch the free limit of 1,000 messages a day: a job takes 5 to 13. Competitor page discovery moves here.
 - **005:** `quality_score` is internal and never returned. Reports are sent automatically (D8).
-- **006:** QStash schedules replace Vercel cron and Celery beat. Alert scans take the short path (D5) and run periodically; the 5-minute target in the design is dropped. Choose the interval from cost.
+- **006:** Timers: Celery beat in development and QStash schedules in production, replacing Vercel cron (D35). Alert scans take the short path (D5) and run periodically; the 5-minute target in the design is dropped. Choose the interval from cost. The dispatch timer runs every 5 minutes (D39).
 - **007:** a serverless app cannot be scraped reliably by Prometheus; decide between pushing metrics to a hosted Grafana or using Sentry and LangSmith alone. Reassess the circuit breaker against Neon's pooler.

@@ -237,7 +237,7 @@ async def test_deliver_gives_up_after_its_attempts_and_keeps_the_report(
 async def test_deliver_failure_log_leaves_out_the_address(report, deliver, outbox):
     outbox.error = ConnectionError("550 ada@example.com: mailbox unavailable")
 
-    with patch("src.reports.delivery.log") as log:
+    with patch("src.jobs.delivery.log") as log:
         with pytest.raises(JobStepFailed) as failure:
             await deliver(report.id)
 

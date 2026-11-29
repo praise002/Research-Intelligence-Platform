@@ -5,7 +5,7 @@ Alembic uses this file to detect schema changes when generating migrations.
 Import every model from each of your application's 'models.py' files here.
 """
 
-from src.alerts.models import Alert
+from src.alerts.models import Alert, ScanSource
 from src.auth.models import User
 from src.competitors.models import Competitor, CompetitorSource
 from src.reports.models import Feedback, Report
@@ -17,6 +17,7 @@ __all__ = [
     "Competitor",
     "CompetitorSource",
     "Alert",
+    "ScanSource",
     "Report",
     "Feedback",
     "Job",

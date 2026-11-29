@@ -2,8 +2,8 @@
 Transactional email: Resend in production, SMTP locally.
 
 Account emails are best effort: a template, configuration or provider failure is
-logged and never fails the request that triggered it. A report email raises
-ServiceError instead, so its delivery can be tried again.
+logged and never fails the request that triggered it. Report and alert emails
+raise ServiceError instead, so their delivery can be tried again.
 """
 
 import asyncio
@@ -129,3 +129,29 @@ async def send_report_email(
         await _send(subject, email_to, html, idempotency_key)
     except Exception as exc:  # template, configuration or provider
         raise ServiceError("Report email not sent") from exc
+
+
+async def send_alert_email(
+    email_to: str,
+    competitor_name: str,
+    signal_type: str,
+    summary: str,
+    source_url: str | None,
+    idempotency_key: str,
+) -> None:
+    """Raises ServiceError if the email was not accepted. All text is escaped."""
+    competitor_name = remove_control_characters(competitor_name)
+    kind = signal_type.capitalize()
+    subject = f"{kind} alert: {' '.join(competitor_name.split())}"
+    context = {
+        "competitor_name": competitor_name,
+        "project_name": settings.PROJECT_NAME,
+        "kind": kind,
+        "summary": summary,
+        "source_url": source_url,
+    }
+    try:
+        html = render_mjml_template("alert.mjml", context)
+        await _send(subject, email_to, html, idempotency_key)
+    except Exception as exc:  # template, configuration or provider
+        raise ServiceError("Alert email not sent") from exc

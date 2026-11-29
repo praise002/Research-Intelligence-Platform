@@ -319,7 +319,7 @@ service layer; API reference; security; third-party services; edge cases; known 
 
 ## Spec 006: Schedules and alerts
 
-- [ ] **006.1 Schedule settings**
+- [x] **006.1 Schedule settings**
   Becomes usable: users set their cadence.
   Spec ref: R-SCH-1; AC-SCH-1
   Build: schedule domain.
@@ -327,7 +327,7 @@ service layer; API reference; security; third-party services; edge cases; known 
   Check yourself: change and pause your schedule.
   Commit: `feat(schedule): manage research schedules`
 
-- [ ] **006.2 Scheduled runs**
+- [x] **006.2 Scheduled runs**
   Becomes usable: reports arrive without asking.
   Spec ref: R-SCH-2, 3; AC-SCH-2, 3, 4
   Build: dispatcher, staggering, run now.
@@ -335,7 +335,7 @@ service layer; API reference; security; third-party services; edge cases; known 
   Check yourself: set a time a few minutes ahead.
   Commit: `feat(schedule): dispatch due research`
 
-- [ ] **006.3 Change detection**
+- [x] **006.3 Change detection**
   Becomes usable: important changes are found.
   Spec ref: R-SCH-4, 5; AC-SCH-5
   Build: short scan path, comparison, alert email.
@@ -343,7 +343,7 @@ service layer; API reference; security; third-party services; edge cases; known 
   Check yourself: scan after changing a test page.
   Commit: `feat(alerts): detect and email competitor changes`
 
-- [ ] **006.4 Read alerts**
+- [x] **006.4 Read alerts**
   Becomes usable: users see past alerts.
   Spec ref: R-SCH-6; AC-SCH-6
   Build: alert routes.
@@ -351,7 +351,7 @@ service layer; API reference; security; third-party services; edge cases; known 
   Check yourself: open an alert.
   Commit: `feat(alerts): list and read alerts`
 
-- [ ] **006.5 Schedules and alerts story**
+- [x] **006.5 Schedules and alerts story**
   Becomes usable: you can read how scheduled research and alerts work.
   Spec ref: spec 006; format in `Feature stories` above
   Build: `docs/features/05-schedules-alerts.md`.
@@ -469,3 +469,18 @@ service layer; API reference; security; third-party services; edge cases; known 
 - 005.3: search is `q` on `GET /reports`, newest first; gaps in [KNOWN_GAPS](KNOWN_GAPS.md).
 - 005.4: `POST` and `GET /reports/{id}/feedback`; a second rating is 409.
 - Spec 005 verify (2026-11-29): 9 minor findings, all fixed; the unsent-email sweep (D33) was added.
+- 006.1 (2026-11-29): `GET` and `PATCH /schedule`; a schedule is off until activated (D36). Nothing runs
+  on it until 006.2.
+- 006.2 (2026-11-29): due schedules start on a 5-minute timer and run now was added (D37-D39). A new
+  migration adds the run times. No real scheduled run has been made (`Check yourself`).
+- 006.3 (2026-11-29): daily scans, alert storage and alert email (D40, D41). Report email delivery
+  moved to a base shared with alerts (`jobs/delivery.py`). No real scan has been made
+  (`Check yourself`); the model's judgement is tested only with stand-ins.
+- 006.4 (2026-11-29): `GET /alerts` (content shortened to 120 characters) and `GET /alerts/{id}`. No
+  real alert has been opened yet (`Check yourself`).
+- 006.5 (2026-11-29): story written; the index, the root README and stale lines in stories 02 to 04
+  updated. Spec 006 slices are built but not yet verified or committed.
+- 006 follow-up (2026-11-29): at the user's request pausing now cancels waiting jobs, with a
+  `cancelled` job status and a migration (D43); scans keep the Firecrawl backup (D42).
+- Spec 006 verify (2026-11-29): 2 major and 5 minor findings, all fixed; one new migration keys scan
+  sources on a hash of the address.

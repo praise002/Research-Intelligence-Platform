@@ -9,10 +9,17 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from itertools import zip_longest
 
+from src.agent.changes import accepted_changes, fingerprint
 from src.agent.citations import remove_unsupported_citations
-from src.agent.clients import CommunitySource, ResearchClients
+from src.agent.clients import (
+    CommunitySource,
+    PageExtractor,
+    ResearchClients,
+    SearchClient,
+)
 from src.agent.input_guards import run_all_input_guards
 from src.agent.output_guards import run_all_output_guards
+from src.agent.prompts.changes import build_changes_prompt
 from src.agent.prompts.evaluation import build_evaluation_prompt
 from src.agent.prompts.factuality import build_factuality_prompt
 from src.agent.prompts.queries import build_queries_prompt
@@ -23,9 +30,11 @@ from src.agent.prompts.synthesis import build_synthesis_prompt
 from src.agent.schemas import FactualityOutput
 from src.agent.scoring import credibility
 from src.agent.state import ResearchState, Source
+from src.alerts.pipes import address_key
 from src.config import settings
 from src.custom_logging import get_logger
 from src.exceptions import AgentError, ResearchJobError, ServiceError
+from src.research.enums import JobType
 
 log = get_logger(__name__)
 
@@ -59,6 +68,7 @@ OPINION_SEARCHES = (
     (Channel("social", 1, "year", use_excerpt=True), "{name} site:reddit.com"),
 )
 RELEVANCE_CHARS = 400  # enough to tell what a source is about
+SCAN_SOURCE_CHARS = 6000  # of each source an alert scan compares
 # A link that only redirects through the search engine cannot be cited.
 REDIRECT_LINK = "https://www.google.com/goto"
 
@@ -98,6 +108,26 @@ def _source(candidate: Candidate, content: str) -> Source:
     return source
 
 
+def _scored(state: ResearchState) -> list[Source]:
+    """This round's sources that can be trusted enough, with their scores."""
+    scored = [
+        Source(
+            **{
+                **source,
+                "credibility_score": credibility(
+                    source["url"], state["competitor_url"]
+                ),
+            }
+        )
+        for source in state["raw_sources"]
+    ]
+    return [
+        source
+        for source in scored
+        if source["credibility_score"] >= settings.CREDIBILITY_SCORE_THRESHOLD
+    ]
+
+
 def numbered_summaries(sources: list[Source]) -> str:
     """The numbering here is the one every citation refers to."""
     return "\n\n".join(
@@ -130,6 +160,47 @@ class ResearchNodes:
         output = await self.clients.llm.call_query_generator(prompt.system, prompt.user)
         return {"queries": output.model_dump()}
 
+    async def plan_scan(self, state: ResearchState) -> dict:
+        """A scan's one search of its own is written here, not by a model."""
+        queries = {"web": [], "news": [f"{state['competitor_name']} news"]}
+        return {"queries": {**queries, "social": []}}
+
+    async def detect_changes(self, state: ResearchState) -> dict:
+        """
+        The short path of an alert scan (R-SCH-4). Only sources that are new or
+        changed are compared with the last report, by a cheap model.
+        """
+        sources = _scored(state)
+        if not sources:
+            raise ResearchJobError("No usable sources were found for this competitor")
+        seen = state.get("seen_sources", {})
+        texts = {s["url"]: s["content"][:SCAN_SOURCE_CHARS] for s in sources}
+        changed = [
+            source
+            for source in sources
+            if seen.get(address_key(source["url"])) != fingerprint(texts[source["url"]])
+        ][: settings.TARGET_SOURCE_COUNT]
+        # Remembered once judged; those over the limit wait for the next scan.
+        judged = {s["url"]: fingerprint(texts[s["url"]]) for s in changed}
+        relevant = await self._relevant(state, changed, [])
+        if not relevant:
+            return {"changes": [], "new_fingerprints": judged}
+        known = state.get("known_alerts", [])
+        prompt = build_changes_prompt(
+            competitor_name=state["competitor_name"],
+            report=state.get("last_report", ""),
+            known_alerts=known,
+            sources=[(s["url"], texts[s["url"]]) for s in relevant],
+        )
+        output = await self.clients.llm.call_change_detector(prompt.system, prompt.user)
+        changes = accepted_changes(
+            output,
+            [source["url"] for source in relevant],
+            known,
+            settings.MAX_ALERTS_PER_SCAN,
+        )
+        return {"changes": changes, "new_fingerprints": judged}
+
     async def collect_sources(self, state: ResearchState) -> dict:
         """
         A failed search, page or community source is a warning, not an error.
@@ -153,9 +224,16 @@ class ResearchNodes:
                 for channel, template in OPINION_SEARCHES
             ]
         sources = self.clients.community if first_round else ()
+        search, extractor = self.clients.search, self.clients.extractor
+        if state["request_type"] == JobType.alert_scan:
+            search = self.clients.fresh_search or search
+            extractor = self.clients.fresh_extractor or extractor
         results, community = await asyncio.gather(
             asyncio.gather(
-                *(self._search(query, channel, scope) for channel, query in searches)
+                *(
+                    self._search(search, query, channel, scope)
+                    for channel, query in searches
+                )
             ),
             asyncio.gather(*(self._posts(source, name) for source in sources)),
         )
@@ -176,7 +254,9 @@ class ResearchNodes:
                 if candidate.url and candidate.url not in seen:
                     candidates.setdefault(candidate.url, candidate)
 
-        pages = await asyncio.gather(*map(self._read, candidates.values()))
+        pages = await asyncio.gather(
+            *(self._read(candidate, extractor) for candidate in candidates.values())
+        )
         fetched_sources = [
             _source(candidate, content)
             for candidate, (content, _) in zip(candidates.values(), pages, strict=True)
@@ -213,10 +293,10 @@ class ResearchNodes:
         }
 
     async def _search(
-        self, query: str, channel: Channel, scope: str | None
+        self, search: SearchClient, query: str, channel: Channel, scope: str | None
     ) -> list[dict] | None:
         try:
-            return await self.clients.search.search(
+            return await search.search(
                 query, date_range=channel.date_range, scope=scope
             )
         except ServiceError:
@@ -235,34 +315,19 @@ class ResearchNodes:
             for post in posts
         ]
 
-    async def _read(self, candidate: Candidate) -> tuple[str | None, bool | None]:
+    async def _read(
+        self, candidate: Candidate, extractor: PageExtractor
+    ) -> tuple[str | None, bool | None]:
         """(content, whether the page was read); None when nothing was fetched."""
         if candidate.content is not None:
             return candidate.content, None
-        page = await self.clients.extractor.extract(
-            candidate.url, candidate.source_type
-        )
+        page = await extractor.extract(candidate.url, candidate.source_type)
         return page or candidate.excerpt, bool(page)
 
     async def validate_sources(self, state: ResearchState) -> dict:
         """Drops weak, off-topic and repeated sources."""
         warnings = list(state["warnings"])
-        scored = [
-            Source(
-                **{
-                    **source,
-                    "credibility_score": credibility(
-                        source["url"], state["competitor_url"]
-                    ),
-                }
-            )
-            for source in state["raw_sources"]
-        ]
-        credible = [
-            source
-            for source in scored
-            if source["credibility_score"] >= settings.CREDIBILITY_SCORE_THRESHOLD
-        ]
+        credible = _scored(state)
         relevant = await self._relevant(state, credible, warnings)
         try:
             new = await self.clients.deduplicator.unique(state["job_id"], relevant)

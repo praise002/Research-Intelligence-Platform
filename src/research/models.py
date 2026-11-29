@@ -69,6 +69,11 @@ class JobCheckpoint(SQLModel, table=True):
     sequence: int = 0  # how many steps have finished
     state: dict = Field(sa_column=Column(JSONB, nullable=False))
     published: bool = False  # the queue holds the message for this sequence
+    # A scheduled job's first message waits until then (staggered groups).
+    release_at: datetime | None = Field(
+        default=None,
+        sa_type=DateTime(timezone=True),  # type: ignore[call-overload]
+    )
     attempts: int = 0  # deliveries that started this step
     # One delivery at a time runs a step; a killed one gives it up on expiry.
     lease_token: uuid.UUID | None = None

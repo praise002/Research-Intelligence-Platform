@@ -2,6 +2,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Optional
 
+from sqlalchemy import Index, text
 from sqlmodel import Column, DateTime, Field, Relationship, func
 
 from src.alerts.enums import SignalType
@@ -14,10 +15,18 @@ if TYPE_CHECKING:
 
 class Alert(SQLModel, table=True):
     """
-    A real-time signal detected for one competitor — e.g. a pricing change.
-    Created by alert_task.py when a delta against the last report baseline
-    crosses the significance threshold.
+    An important change an alert scan found for one competitor, such as a new
+    price. It is emailed once.
     """
+
+    # The few alerts still to be emailed, which the sweep looks for.
+    __table_args__ = (
+        Index(
+            "ix_alert_email_pending",
+            "created_at",
+            postgresql_where=text("email_pending"),
+        ),
+    )
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
 
@@ -31,15 +40,49 @@ class Alert(SQLModel, table=True):
 
     signal_type: SignalType  # "pricing" | "feature" | "news" | "social"
     content: str  # short summary of what changed
+    source_url: str | None = None  # where the change was read
+    # The scan that found it.
+    job_id: uuid.UUID | None = Field(
+        default=None, foreign_key="job.id", index=True, ondelete="SET NULL"
+    )
+    # True from when the scan saves the alert until its email is sent or given up.
+    email_pending: bool = Field(
+        default=False, sa_column_kwargs={"server_default": "false"}
+    )
+    # How often the email was tried, and until when one delivery owns it.
+    delivery_attempts: int = Field(default=0, sa_column_kwargs={"server_default": "0"})
+    delivery_lease_until: datetime | None = Field(
+        default=None,
+        sa_type=DateTime(timezone=True),  # type: ignore[call-overload]
+    )
     delivered_at: datetime | None = Field(
         default=None,
         sa_type=DateTime(timezone=True),  # type: ignore[call-overload]
-    )  # set when the alert email / push is sent
+    )  # set when the alert email is sent
     created_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc),
         sa_column=Column(
             DateTime(timezone=True),
             server_default=func.now(),
             nullable=False,
+        ),
+    )
+
+
+class ScanSource(SQLModel, table=True):
+    """
+    What a source said when it was last judged, so that an unchanged one is not
+    judged again.
+    """
+
+    competitor_id: uuid.UUID = Field(
+        foreign_key="competitor.id", primary_key=True, ondelete="CASCADE"
+    )
+    url_hash: str = Field(primary_key=True)  # see alerts/pipes.address_key
+    content_hash: str
+    seen_at: datetime | None = Field(
+        default=None,
+        sa_column=Column(
+            DateTime(timezone=True), server_default=func.now(), nullable=False
         ),
     )

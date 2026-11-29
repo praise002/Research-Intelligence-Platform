@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from src.agent.schemas import (
+    ChangesOutput,
     EvaluationOutput,
     FactualityOutput,
     QueryGeneratorOutput,
@@ -24,6 +25,10 @@ class ResearchLLM(Protocol):
     async def call_relevance_check(
         self, system_prompt: str, sources: str
     ) -> RelevanceOutput: ...
+
+    async def call_change_detector(
+        self, system_prompt: str, sources: str
+    ) -> ChangesOutput: ...
 
     async def call_summariser(self, system_prompt: str, source_content: str) -> str: ...
 
@@ -92,3 +97,7 @@ class ResearchClients:
     extractor: PageExtractor
     deduplicator: Deduplicator
     community: tuple[CommunitySource, ...] = ()
+    # For alert scans, which need pages and results as they are now: `search`
+    # and `extractor` may answer from a cache.
+    fresh_search: SearchClient | None = None
+    fresh_extractor: PageExtractor | None = None

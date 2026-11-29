@@ -41,11 +41,11 @@ that there is no such thing.
 
 | Covered | Not covered |
 |---|---|
-| Saving one report for each completed research job | Editing a report, or deleting one on its own |
+| Saving one report for each completed research job (alert scans write none) | Editing a report, or deleting one on its own |
 | Emailing it to its owner, with its warnings | Sending it to anyone else, or sending it again on request |
 | Listing, reading and searching your own reports | Sharing reports between users or teams |
 | One rating of 1 to 5 stars, with an optional comment | Changing or removing a rating |
-| | Scheduled research and alerts (spec 006, not built) |
+| | Scheduled research and alerts (see [05](05-schedules-alerts.md)) |
 
 ## How it works
 
@@ -72,7 +72,8 @@ through the API.
 
 ### Delivery
 
-[delivery.py](../../src/reports/delivery.py) handles one queued message.
+[delivery.py](../../src/jobs/delivery.py), shared with alert emails, handles one queued message;
+[reports/delivery.py](../../src/reports/delivery.py) says what a report email contains.
 
 - It counts the attempt and holds the report for `JOB_LEASE_SECONDS` (300). Another delivery of the
   same message is told to wait.
@@ -90,7 +91,8 @@ through the API.
 ### The sweep
 
 A message can still be lost: the queue may be down for longer than it retries, or stop delivering.
-A sweep runs every `DELIVERY_SWEEP_INTERVAL_SECONDS` (900) and queues up to 100 reports that are
+A sweep runs every `DELIVERY_SWEEP_INTERVAL_SECONDS` (900) and queues up to 100 reports (and, for
+[alerts](05-schedules-alerts.md), up to 100 of those) that are
 still pending, are older than `DELIVERY_SWEEP_AFTER_SECONDS` (900) and are not being sent. It does
 not add attempts: the limit of 3 still applies.
 

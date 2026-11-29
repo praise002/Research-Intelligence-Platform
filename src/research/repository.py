@@ -3,11 +3,19 @@
 import uuid
 from datetime import datetime
 
-from sqlmodel import col, delete, func, select, update
+from sqlmodel import col, delete, exists, func, select, update
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from src.auth.models import User
+from src.competitors.models import Competitor
+from src.reports.models import Report
 from src.repositories.base_repository import BaseRepository
+from src.research.enums import JobStatus, JobType
 from src.research.models import Job, JobCheckpoint, QueryCacheEntry, SourceEmbedding
+from src.schedule.enums import ScheduleStatus
+from src.schedule.models import Schedule
+
+RELEASE_LOCK_KEY = 6002  # any number no other advisory lock uses
 
 
 class JobRepository(BaseRepository[Job]):
@@ -34,6 +42,39 @@ class JobRepository(BaseRepository[Job]):
         )
         return result.one()
 
+    async def list_due_for_scan(
+        self, since: datetime, limit: int, session: AsyncSession
+    ) -> list[uuid.UUID]:
+        """
+        Competitors to scan for changes (D40): their owner is enabled and has an
+        active schedule, they have a report, and no scan was started after
+        `since` and left to run. Their schedules are held until the transaction
+        ends, and one being changed is passed over, so that a pause cannot miss a
+        scan created alongside it.
+        """
+        has_report = exists().where(col(Report.competitor_id) == col(Competitor.id))
+        scanned = exists().where(
+            col(Job.competitor_id) == col(Competitor.id),
+            col(Job.job_type) == JobType.alert_scan,
+            col(Job.created_at) > since,
+            col(Job.status) != JobStatus.cancelled,
+        )
+        result = await session.exec(
+            select(Competitor.id)
+            .join(User, col(User.id) == col(Competitor.user_id))
+            .join(Schedule, col(Schedule.user_id) == col(Competitor.user_id))
+            .where(
+                col(User.is_active).is_(True),
+                Schedule.status == ScheduleStatus.active,
+                has_report,
+                ~scanned,
+            )
+            .order_by(col(Competitor.created_at), col(Competitor.id))
+            .limit(limit)
+            .with_for_update(read=True, skip_locked=True, of=Schedule)
+        )
+        return list(result.all())
+
 
 class JobCheckpointRepository:
     async def add(self, checkpoint: JobCheckpoint, session: AsyncSession) -> None:
@@ -51,6 +92,56 @@ class JobCheckpointRepository:
             .execution_options(populate_existing=True)
         )
         return result.first()
+
+    async def lock_release_times(self, session: AsyncSession) -> None:
+        """Until the transaction ends, only the caller assigns release times."""
+        await session.exec(select(func.pg_advisory_xact_lock(RELEASE_LOCK_KEY)))
+
+    async def count_by_release_time(
+        self, since: datetime, session: AsyncSession
+    ) -> dict[datetime, int]:
+        result = await session.exec(
+            select(JobCheckpoint.release_at, func.count())
+            .where(col(JobCheckpoint.release_at) >= since)
+            .group_by(col(JobCheckpoint.release_at))
+        )
+        return dict(result.all())
+
+    async def list_releasable(
+        self, now: datetime, limit: int, session: AsyncSession
+    ) -> list[uuid.UUID]:
+        """Scheduled jobs whose time has come and whose first message is unsent."""
+        result = await session.exec(
+            select(JobCheckpoint.job_id)
+            .where(
+                col(JobCheckpoint.published).is_(False),
+                JobCheckpoint.sequence == 0,
+                col(JobCheckpoint.release_at) <= now,
+            )
+            .order_by(col(JobCheckpoint.release_at), col(JobCheckpoint.job_id))
+            .limit(limit)
+        )
+        return list(result.all())
+
+    async def lock_waiting(
+        self, user_id: uuid.UUID, session: AsyncSession
+    ) -> list[JobCheckpoint]:
+        """
+        A user's timer-started jobs whose first message is unsent, locked until
+        the transaction ends.
+        """
+        result = await session.exec(
+            select(JobCheckpoint)
+            .join(Job, col(Job.id) == col(JobCheckpoint.job_id))
+            .where(
+                Job.user_id == user_id,
+                col(JobCheckpoint.published).is_(False),
+                JobCheckpoint.sequence == 0,
+                col(JobCheckpoint.release_at).is_not(None),
+            )
+            .with_for_update(of=JobCheckpoint)
+        )
+        return list(result.all())
 
     async def mark_published(
         self, job_id: uuid.UUID, sequence: int, session: AsyncSession

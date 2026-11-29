@@ -8,6 +8,7 @@ import uuid
 
 from src.agent.clients import CommunityPost
 from src.agent.schemas import (
+    ChangesOutput,
     EvaluationOutput,
     FactualityOutput,
     QueryGeneratorOutput,
@@ -74,6 +75,12 @@ class FakeLLM:
     ) -> RelevanceOutput:
         self._record("relevance", system_prompt, sources)
         return RelevanceOutput(unrelated=[])
+
+    async def call_change_detector(
+        self, system_prompt: str, sources: str
+    ) -> ChangesOutput:
+        self._record("changes", system_prompt, sources)
+        return ChangesOutput(changes=[])
 
     async def call_summariser(self, system_prompt: str, source_content: str) -> str:
         self._record("summariser", system_prompt, source_content)

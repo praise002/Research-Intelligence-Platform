@@ -33,6 +33,18 @@ class ReportRepository(BaseRepository[Report]):
         )
         return result.first()
 
+    async def latest_content(
+        self, competitor_id: uuid.UUID, session: AsyncSession
+    ) -> str | None:
+        """The text of the competitor's newest report."""
+        result = await session.exec(
+            select(Report.content)
+            .where(Report.competitor_id == competitor_id)
+            .order_by(Report.created_at.desc(), Report.id)  # type: ignore[union-attr]
+            .limit(1)
+        )
+        return result.first()
+
     async def lock(self, id: uuid.UUID, session: AsyncSession) -> Report | None:
         """
         Held until the transaction ends, so two deliveries take turns. Loads

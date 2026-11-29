@@ -46,7 +46,7 @@ When Ada requests research on Brightdesk, the saved pages are where it starts.
 |---|---|
 | Add, list, view, rename, re-address and delete competitors | Sharing competitors between users or teams |
 | Discovering and ranking up to ten pages when a competitor is added | Rediscovering pages later, or editing the page list by hand |
-| Refusing addresses that are not public | Watching pages for changes (spec 006, not built) |
+| Refusing addresses that are not public | Watching for changes (see [05](05-schedules-alerts.md)) |
 | Discovery in the background, with its status (see also [03-research](03-research.md)) | Asking for a failed discovery to run again |
 
 ## How it works

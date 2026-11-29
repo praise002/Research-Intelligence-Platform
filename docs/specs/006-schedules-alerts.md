@@ -37,7 +37,12 @@ Admin and operations (spec 007).
 
 - Alert scans run daily, because of search and credit costs (D34).
 - Run now counts toward the daily manual limit (D34).
+- R-SCH-2 describes production; development uses a Celery beat timer (D35).
 - A competitor with no report yet is skipped by alert scans.
+- A schedule is paused until the user activates it (D36).
+- Once a day, run now limits and staggering follow D37 to D39.
+- Scans follow D40 and D41; they use the backup page service (D42).
+- Pausing cancels waiting jobs (D43).
 
 ## Tasks
 

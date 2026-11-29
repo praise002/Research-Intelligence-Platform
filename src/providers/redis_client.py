@@ -92,17 +92,18 @@ class RedisClient:
             log.warning("redis.exists.failed", key=key, error=str(exc))
             return False
 
-    async def increment(self, key: str, ttl: int) -> int:
+    async def increment(self, key: str, ttl: int, amount: int = 1) -> int:
         """
-        Atomically count one more use of `key`. The first use starts a window of
-        `ttl` seconds, which later uses do not extend.
+        Atomically count `amount` more uses of `key`; a negative amount gives
+        them back. The first use starts a window of `ttl` seconds, which later
+        uses do not extend.
 
         Unlike get and set, a failure is raised: a limit must not fail open.
         """
         try:
             async with self.redis.pipeline(transaction=True) as pipe:
                 pipe.set(key, 0, ex=ttl, nx=True)
-                pipe.incr(key)
+                pipe.incrby(key, amount)
                 _, count = await pipe.execute()
         except RedisError as exc:
             log.error("redis.increment.failed", key=key, error=str(exc))

@@ -100,8 +100,74 @@ Last updated: 2026-11-29
 
 | # | Gap or choice | Effect |
 |---|---|---|
-| G-49 | The feature plan's note for 006 says QStash schedules replace Celery beat, but D33 uses Celery beat in development for the unsent-email sweep | Settle one approach for both in 006.2 |
-| G-50 | The two open questions in spec 006 were taken as answered by their proposals when it was approved (D34) | Say if either should differ |
+| G-49 | Closed 2026-11-29: Celery beat in development, QStash schedules in production (D35) | Settled |
+| G-50 | Closed 2026-11-29: both proposed answers confirmed (D34) | Settled |
+
+## Schedule settings
+
+| # | Gap or choice | Effect |
+|---|---|---|
+| G-51 | Closed 2026-11-29: due schedules start research (006.2) | Settled |
+| G-52 | Closed 2026-11-29: skipped times run just after, repeated ones once (D37) | Settled |
+| G-53 | Time zone names are case-sensitive | `africa/lagos` is refused |
+
+## Scheduled runs
+
+| # | Gap or choice | Effect |
+|---|---|---|
+| G-54 | No real scheduled run has been made. Check: activate a schedule a few minutes ahead with your own address. It spends API credits and sends email | `Check yourself` for 006.2 is open |
+| G-55 | The development worker now starts active schedules every 5 minutes by itself | An active schedule in the dev database spends credits and sends email while the worker runs |
+| G-56 | The production QStash schedule for `/jobs/schedule-dispatch` (every 5 minutes) is not created; it must match `SCHEDULE_GROUP_INTERVAL_MINUTES` | Nothing scheduled runs when hosted until then (007.7) |
+| G-57 | That schedule is 288 messages a day and the sweep 96, of QStash's free 1,000; a job takes 5 to 13 | Roughly 47 to 120 jobs a day on the free plan |
+| G-58 | A run starts up to 5 minutes after its time, and later groups later still | Not exact to the minute |
+| G-59 | Scheduled jobs have no per-user limit, and competitors are not limited | Cost grows with each competitor added |
+| G-60 | A user with more than 10 competitors can never use run now (D38) | Research them one at a time |
+| G-61 | The 20-hour gap after a change can skip a day when the time is moved much earlier (D37) | A user may wait up to about two days once |
+| G-62 | `GET /schedule` does not show when the next run is due | The user cannot confirm a change took effect |
+| G-63 | After the timer has been down, waiting groups are queued together | Spacing is lost for that tick |
+
+## Alert scans
+
+| # | Gap or choice | Effect |
+|---|---|---|
+| G-64 | No real scan has been made. Check: with an active schedule and a report, change a test page and run a scan. It spends API credits and sends email | `Check yourself` for 006.3 is open; false and missed alerts are unmeasured (study in 007.3) |
+| G-65 | Accepted 2026-11-29 (D42): scans use the Firecrawl backup, whose 10,000 credits are one-time; use stops at `FIRECRAWL_CREDIT_LIMIT` | Daily scans can use them up, leaving research without the backup |
+| G-66 | Each scan costs 3 search credits per competitor per day, plus a model call when anything changed; nothing limits competitors | Cost grows daily with each competitor |
+| G-67 | Alerts are not checked against their source by a second model call | A wrong claim can be emailed; the email says to check the source |
+| G-68 | A first scan compares sources the report did not read with the report alone | It may alert on older news |
+| G-69 | A page with changing text, such as a date, counts as changed every day | A model call each time; repeats rely on the model and an exact-text check |
+| G-70 | Only the first 6,000 characters of a source and 15 changed sources are compared | A change further down is missed |
+| G-71 | Changes beyond 5 in one scan are dropped for good | Rarely a lost alert |
+| G-72 | Alerts can be switched off only by pausing the schedule (D40) | No reports without alerts |
+| G-73 | Scans appear in `GET /research/jobs` as `alert_scan` | The job list grows by one a day per competitor |
+| G-74 | Each scan is a queue message, and each alert another, of QStash's free 1,000 a day | With G-57, the free plan holds far fewer competitors |
+
+## Reading alerts
+
+| # | Gap or choice | Effect |
+|---|---|---|
+| G-75 | No real alert exists yet, so none has been opened through the running app (needs G-64) | `Check yourself` for 006.4 is open |
+| G-76 | Alerts cannot be filtered by competitor or type, marked as read or deleted | Not in the spec; the list only grows |
+
+## Found while writing the 006 story
+
+| # | Gap or choice | Effect |
+|---|---|---|
+| G-77 | Closed 2026-11-29: pausing cancels waiting jobs (D43) | Jobs already queued or running, and emails of saved results, still go on |
+
+## Pause
+
+| # | Gap or choice | Effect |
+|---|---|---|
+| G-78 | A schedule that ran today does not run again that day after pausing and resuming, even if its jobs were cancelled (D37) | Use run now |
+| G-79 | A job queued but not yet recorded as queued when the pause arrives is cancelled and its message ignored | None expected; the status says cancelled |
+
+## After the spec 006 verify fixes
+
+| # | Gap or choice | Effect |
+|---|---|---|
+| G-80 | Domain names in alert text are written with `[.]`, including company names such as monday[.]com. Bare IP addresses are left as written | Some alerts read oddly |
+| G-81 | A schedule or scan that keeps failing is only logged, on every tick; a failing scan also uses a place in the group | Needs the admin logs or error tracking to be noticed |
 
 ## Carried over from spec 004 (not fixed)
 
@@ -114,6 +180,21 @@ Last updated: 2026-11-29
 | G-39 | A research run is counted before it is saved and queued | A user can lose runs during an outage |
 | G-40 | A failed discovery cannot be requested again; research during discovery starts without saved pages | Delete and re-add is the only retry |
 | G-41 | The development worker runs as root and does not reload on code changes | Local only |
+
+## Found by the feature plan review (2026-11-29, not fixed)
+
+Detail and proposed fixes are in [the feature plans](plans/README.md).
+
+| # | Gap | Effect |
+|---|---|---|
+| G-80 | Changing a competitor's address keeps the old site's saved pages, which skip the relevance check (F-01, high) | The wrong company can appear in reports and alerts |
+| G-81 | Discovery of an unreachable site ends as `ready` with four guessed paths (F-02) | The user cannot tell that discovery failed |
+| G-82 | Reports can use pages cached for 7 days (F-03). The overwriting of scan memory has a fix in the working tree, to be re-verified | Old prices in reports |
+| G-83 | Google `email_verified` is not checked and `google_id` is not compared at sign-in (F-04) | Accounts rest on the email address alone |
+| G-84 | Reports do not see earlier reports (F-06) | "Trends over time" is not delivered |
+| G-85 | A failed job stores no reason (F-07) | Neither the user nor an admin can see why |
+| G-86 | A disabled user's waiting jobs are still released and pending emails sent (F-19) | Work and email continue after disabling |
+| G-87 | Competitor names are unique case-sensitively (F-14) | The same company can be added twice |
 
 ## Recorded elsewhere
 

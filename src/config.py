@@ -97,6 +97,7 @@ class Settings(BaseSettings):
     MAX_TOKENS_SUMMARY: int = 512  # one source summary
     MAX_TOKENS_QUERIES: int = 1024
     MAX_TOKENS_EVALUATION: int = 2048
+    MAX_TOKENS_CHANGES: int = 2048  # the changes an alert scan found
 
     # USD per 1M (input, output) tokens, standard tier, checked 2026-11-28.
     # Cached-input discounts are ignored. gemini-3.8-flash doubles on 2027-01-01.
@@ -188,8 +189,10 @@ class Settings(BaseSettings):
     AUTH_RATE_LIMIT_PER_MINUTE: int = 20  # per client address and route group
 
     # ── Scheduling
-    SCHEDULE_GROUP_SIZE: int = 10
-    SCHEDULE_GROUP_INTERVAL_MINUTES: int = 5
+    SCHEDULE_GROUP_SIZE: int = Field(default=10, ge=1)
+    SCHEDULE_GROUP_INTERVAL_MINUTES: int = Field(default=5, ge=1)
+    ALERT_SCAN_INTERVAL_HOURS: int = Field(default=24, ge=1)
+    MAX_ALERTS_PER_SCAN: int = Field(default=5, ge=1)
 
     # ── Cost monitoring
     MONTHLY_BUDGET_USD: float = 500.0

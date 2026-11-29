@@ -21,6 +21,7 @@ STEP_NODES: dict[ResearchStep, tuple[str, ...]] = {
     ResearchStep.write: ("synthesise", "format_report"),
     ResearchStep.check: ("check_factuality",),
     ResearchStep.evaluate: ("evaluate_report",),
+    ResearchStep.scan: ("plan_scan", "collect_sources", "detect_changes"),
 }
 FOLLOWING = {
     ResearchStep.summarise: ResearchStep.write,
@@ -96,4 +97,4 @@ def _next_step(step: ResearchStep, state: ResearchState) -> ResearchStep | None:
         return ResearchStep.gather if again else ResearchStep.summarise
     if step == ResearchStep.evaluate:
         return ResearchStep.write if state["needs_retry"] else None
-    return FOLLOWING[step]
+    return FOLLOWING.get(step)  # none follows a scan
