@@ -96,6 +96,13 @@ Last updated: 2026-11-29
 | G-47 | No automated test for concurrent deliveries, for giving up after a died last attempt, or for the sweep through the real dispatcher (one-off probes passed) | A later change could break them unnoticed |
 | G-48 | The sweep can queue an old report a second time while it is between normal retries | Attempts can come closer together; the limit of 3 holds |
 
+## Before building spec 006
+
+| # | Gap or choice | Effect |
+|---|---|---|
+| G-49 | The feature plan's note for 006 says QStash schedules replace Celery beat, but D33 uses Celery beat in development for the unsent-email sweep | Settle one approach for both in 006.2 |
+| G-50 | The two open questions in spec 006 were taken as answered by their proposals when it was approved (D34) | Say if either should differ |
+
 ## Carried over from spec 004 (not fixed)
 
 | # | Gap | Effect |

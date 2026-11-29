@@ -14,7 +14,7 @@ requirements; `REFACTOR_TODO.md` holds item detail and decisions. Each slice car
 | 003 Research pipeline | approved 2026-11-28 |
 | 004 Research jobs | approved 2026-11-28 |
 | 005 Reports and delivery | approved 2026-11-29 |
-| 006 Schedules and alerts | not approved |
+| 006 Schedules and alerts | approved 2026-11-29 |
 | 007 Operate | not approved |
 
 ## Feature stories

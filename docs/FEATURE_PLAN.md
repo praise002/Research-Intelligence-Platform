@@ -74,7 +74,7 @@ product. Where its stack differs from this file, this file wins. Older notes are
 | [006](specs/006-schedules-alerts.md) | Schedules and alerts | 005 |
 | [007](specs/007-operate.md) | Operate | 006 |
 
-Specs 003-005 are approved; 006 and 007 are drafts: approve each one before its first slice. Hosting is postponed to 007.
+Specs 003-006 are approved; 007 is a draft: approve it before its first slice. Hosting is postponed to 007.
 
 ## Notes for later specs
 

@@ -1,6 +1,6 @@
 # Spec 006: Schedules and alerts
 
-**Status:** Draft, awaiting approval
+**Status:** Approved 2026-11-29
 **Depends on:** spec 005
 
 ## Goal
@@ -35,8 +35,8 @@ Admin and operations (spec 007).
 
 ## Design notes and open questions
 
-- Open: how often alert scans run. Proposed: daily, because of search and credit costs.
-- Open: whether run now counts toward the daily manual limit. Proposed: yes.
+- Alert scans run daily, because of search and credit costs (D34).
+- Run now counts toward the daily manual limit (D34).
 - A competitor with no report yet is skipped by alert scans.
 
 ## Tasks
