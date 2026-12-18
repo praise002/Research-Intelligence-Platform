@@ -10,3 +10,4 @@ class JobTask(StrEnum):
     alert_delivery = "alert-delivery"
     report_sweep = "report-sweep"
     schedule_dispatch = "schedule-dispatch"
+    retention = "retention"

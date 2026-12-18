@@ -63,7 +63,7 @@ async def test_refresh_token_disabled_user_returns_403(
 async def test_session_lifetime_matches_refresh_token(
     redis_client: aioredis.Redis, tokens: dict, current_user: User
 ):
-    ttl = await redis_client.ttl(f"user_sessions:{current_user.id}")
+    ttl = await redis_client.ttl(f"sessions:user:{current_user.id}")
 
     expected = auth_settings.REFRESH_TOKEN_EXPIRY * 86_400
     assert expected - 5 <= ttl <= expected
@@ -84,8 +84,8 @@ async def test_logout_ends_that_session(client: AsyncClient, tokens: dict):
 async def test_logout_all_removes_every_session(
     auth_client: AsyncClient, current_user: User, redis_client: aioredis.Redis
 ):
-    key = f"user_sessions:{current_user.id}"
-    await redis_client.sadd(key, "first-device", "second-device")
+    key = f"sessions:user:{current_user.id}"
+    await redis_client.hset(key, mapping={"first-device": "a", "second-device": "b"})
 
     response = await auth_client.post("/api/v1/auth/logout/all")
 

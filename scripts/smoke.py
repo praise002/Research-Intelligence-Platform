@@ -27,6 +27,9 @@ RESEARCH = "/api/v1/research"
 REPORTS = "/api/v1/reports"
 SCHEDULE = "/api/v1/schedule"
 ALERTS = "/api/v1/alerts"
+PROFILE = "/api/v1/profile"
+ADMIN_LOGS = "/api/v1/admin/logs"
+ADMIN_REVIEW = "/api/v1/admin/reports/review"
 UNWANTED = {"careers", "jobs", "contact", "login", "legal", "privacy", "terms"}
 RUN_RESEARCH = os.environ.get("SMOKE_RESEARCH") == "1"
 
@@ -87,6 +90,9 @@ def main() -> int:
 
     with httpx.Client(base_url=BASE_URL, timeout=60) as anonymous:
         check("health", anonymous.get("/health"), 200)
+        traced = anonymous.get("/health", headers={"X-Request-ID": "smoke-1"})
+        echoed = traced.headers.get("x-request-id") == "smoke-1"
+        check("request ID is echoed", traced, 200, echoed)
         check("admin page removed", anonymous.get("/admin/"), 404)
         check("competitors need a token", anonymous.get(COMPETITORS), 401)
         check(
@@ -123,14 +129,28 @@ def main() -> int:
             401,
         )
         check("alerts need a token", anonymous.get(ALERTS), 401)
+        check("export needs a token", anonymous.get(f"{PROFILE}/export"), 401)
+        check("account deletion needs a token", anonymous.delete(PROFILE), 401)
+        check(
+            "unsigned retention call refused",
+            anonymous.post("/api/v1/jobs/retention", json={}),
+            401,
+        )
+        check("admin logs need a token", anonymous.get(ADMIN_LOGS), 401)
+        check("review list needs a token", anonymous.get(ADMIN_REVIEW), 401)
         # Never called with a token here: it would research every competitor.
         check("run now needs a token", anonymous.post(f"{SCHEDULE}/run-now"), 401)
 
     with httpx.Client(base_url=BASE_URL, timeout=60, headers=auth) as client:
-        check("read profile", client.get("/api/v1/profile"), 200)
+        check("read profile", client.get(PROFILE), 200)
+        exported = client.get(f"{PROFILE}/export")
+        check("export my data", exported, 200, "quality_score" not in exported.text)
+        # Never deleted with a token here: it may be a real account's.
+        check("admin logs refused to a user", client.get(ADMIN_LOGS), 401)
+        check("review list refused to a user", client.get(ADMIN_REVIEW), 401)
         check(
             "profile name cannot be null",
-            client.patch("/api/v1/profile", json={"first_name": None}),
+            client.patch(PROFILE, json={"first_name": None}),
             422,
         )
 

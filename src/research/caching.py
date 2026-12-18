@@ -102,7 +102,7 @@ class CachedSearch:
                     scope, params, embedding, now - lifetime, session
                 )
         except (SQLAlchemyError, OSError) as exc:
-            log.warning("cache.query.unavailable", error=str(exc))
+            log.error("cache.query.unavailable", error=str(exc))
             return None
         if found is None or found[1] < settings.SEMANTIC_CACHE_THRESHOLD:
             return None
@@ -119,7 +119,7 @@ class CachedSearch:
                 await self.repo.add(entry, session)
                 await session.commit()
         except (SQLAlchemyError, OSError) as exc:
-            log.warning("cache.query.not_saved", error=str(exc))
+            log.error("cache.query.not_saved", error=str(exc))
 
 
 class CachedExtractor:

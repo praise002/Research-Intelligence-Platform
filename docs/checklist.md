@@ -15,7 +15,7 @@ requirements; `REFACTOR_TODO.md` holds item detail and decisions. Each slice car
 | 004 Research jobs | approved 2026-11-28 |
 | 005 Reports and delivery | approved 2026-11-29 |
 | 006 Schedules and alerts | approved 2026-11-29 |
-| 007 Operate | not approved |
+| 007 Operate | approved 2026-11-29 |
 
 ## Feature stories
 
@@ -361,7 +361,7 @@ service layer; API reference; security; third-party services; edge cases; known 
 
 ## Spec 007: Operate
 
-- [ ] **007.1 Admin job logs**
+- [x] **007.1 Admin job logs**
   Becomes usable: admins see what ran.
   Spec ref: R-OPS-1; AC-OPS-1
   Build: admin domain with filters.
@@ -369,7 +369,7 @@ service layer; API reference; security; third-party services; edge cases; known 
   Check yourself: filter failed jobs.
   Commit: `feat(admin): view job logs`
 
-- [ ] **007.2 Tracing and cost**
+- [x] **007.2 Tracing and cost**
   Becomes usable: a job can be followed and costed.
   Spec ref: R-OPS-2, 5, 8; AC-OPS-2, 4
   Build: correlation IDs, budget alert, failure handling.
@@ -377,15 +377,24 @@ service layer; API reference; security; third-party services; edge cases; known 
   Check yourself: find one job by its ID.
   Commit: `feat(ops): add correlation, cost alerts and failure handling`
 
-- [ ] **007.3 Evaluations**
+- [x] **007.3 Evaluations**
   Becomes usable: report quality is measured.
-  Spec ref: R-OPS-3, 4; AC-OPS-3; findings E-1 to E-16 in spec 007
-  Build: golden dataset, LangSmith and openevals runs, review list.
-  Verify (mechanical): evaluation command (asks first)
+  Spec ref: R-OPS-3, 4; AC-OPS-3
+  Build: source snapshots, LangSmith and openevals run for faithfulness and relevance, review list.
+  Verify (mechanical): `venv/bin/pytest tests/integration/admin tests/unit/test_evals.py`, then
+  `python -m scripts.evaluate` in the api container (asks first)
   Check yourself: read the scores in LangSmith.
   Commit: `feat(evals): evaluate reports with LangSmith`
 
-- [ ] **007.4 Retention and data rights**
+- [ ] **007.3b Evaluation depth**
+  Becomes usable: you know what the reports miss and whether alerts are right.
+  Spec ref: R-OPS-3; findings E-1 to E-16 in spec 007
+  Build: checked known facts and fact recall, source precision, an alert set, work through the findings.
+  Verify (mechanical): evaluation command (asks first)
+  Check yourself: confirm the drafted facts against their sources.
+  Commit: `feat(evals): score recall, sources and alerts`
+
+- [x] **007.4 Retention and data rights**
   Becomes usable: data is expired, exported and deleted.
   Spec ref: R-OPS-6, 7; AC-OPS-5, 6
   Build: cleanup job, export, account deletion.
@@ -401,7 +410,7 @@ service layer; API reference; security; third-party services; edge cases; known 
   Check yourself: open the CI run.
   Commit: `chore: prepare for hosting`
 
-- [ ] **007.6 Operations story**
+- [x] **007.6 Operations story**
   Becomes usable: you can read how the platform is run and observed.
   Spec ref: spec 007; format in `Feature stories` above
   Build: `docs/features/06-operations.md`.
@@ -484,3 +493,26 @@ service layer; API reference; security; third-party services; edge cases; known 
   `cancelled` job status and a migration (D43); scans keep the Firecrawl backup (D42).
 - Spec 006 verify (2026-11-29): 2 major and 5 minor findings, all fixed; one new migration keys scan
   sources on a hash of the address.
+- 007.1 (2026-11-29): `GET /admin/logs`, filtered by status, job type, competitor and creation time.
+  Admins are made by editing the database. No real admin has opened it yet (`Check yourself`).
+- 007.2 (2026-11-29): the job ID is the correlation ID in logs, Sentry and LangSmith; cost is stored
+  per job and per month; one cost alert a month (D46-D49). A new migration. Nothing was sent to real
+  Sentry, LangSmith or mail, and no real job has stored a cost (`Check yourself`).
+- 007.3 split into 007.3 and 007.3b (2026-11-29, D50). 007.3 is built and tested offline; it stays
+  unticked until snapshots are captured and a real evaluation has run (AC-OPS-3).
+- 007.3 first real run (2026-11-29, experiment `baseline-c7c43a14`, dataset `arcip-golden-1f259e72`:
+  Notion, Giga, Zendesk, 42 sources). Faithfulness 0.873, **below** the 0.90 bar (0.87, 0.87, 0.88);
+  relevance 0.933, above 0.85. 66 model calls, $0.21. Ticked: the run reports both against their
+  bars (AC-OPS-3); raising faithfulness belongs to 007.3b. 12 drafted facts await confirmation.
+- 007.3b postponed at the user's request (2026-11-29); its facts are still unconfirmed. Golden
+  snapshots are kept out of git.
+- 007.4 (2026-11-29): daily cleanup, `GET /profile/export` and `DELETE /profile` with a 30-day grace
+  period (D54-D57). A new migration. No real account has been exported or restored through Google, and
+  production needs a QStash schedule for the cleanup.
+- 007.6 (2026-11-29): story written before 007.5, at the user's request; 007.5 and 007.7 wait for the
+  user's review. Stories 01 and 03 to 05, the index and the root README updated. 007.3b and 007.5
+  change what the story says, so update it with them.
+- Spec 008 (2026-12-19): 008.1 Google and sign-out gaps, 008.2 register and login, 008.3 password
+  reset and change, 008.4 admin accounts. Built together, so their tests were not seen failing first.
+  Real Google and real email were not tried (`Check yourself`). Verified 2026-12-19 with 1 major finding open
+  (register pre-hijack, see verification.md).

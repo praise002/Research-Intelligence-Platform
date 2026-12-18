@@ -20,7 +20,7 @@ review of the code, is in [plans/](plans/README.md).
 | Agent | LangGraph |
 | Email | Resend |
 | Evals and tracing | LangSmith, with openevals |
-| Errors and metrics | Sentry; Prometheus and Grafana (see notes for 007) |
+| Errors and metrics | Sentry and LangSmith (D44) |
 
 ## Features
 
@@ -38,7 +38,7 @@ review of the code, is in [plans/](plans/README.md).
 | Retention and data rights | 12-month report cleanup, user data export and deletion | 007 |
 | Admin | Job logs with filters | 007 |
 | Quality | Golden dataset and LangSmith evaluators, prompt A/B tests, review of low-scoring reports | 007 |
-| Operations | Correlation IDs, Sentry, metrics, budget alert, database connection limits and circuit breaker, CI and deployment | 007 |
+| Operations | Correlation IDs, Sentry, budget alert, database connection limits, fast failure, CI and deployment | 007 |
 | Source etiquette | Respect robots.txt | 003 |
 
 ## Where the project stands
@@ -52,8 +52,11 @@ review of the code, is in [plans/](plans/README.md).
 | Reports | Saved, emailed, listed, searched and rated. No real report email sent yet |
 | Alerts, schedule | Scheduled runs, daily alert scans and reading alerts. Nothing run for real yet |
 | Research API and jobs | Request research and read job status; jobs and page discovery run in the background. Not tried with real QStash |
-| Admin | Not started |
-| Tests, evals, CI | Tests and smoke test work; CI written but not yet run; no evals |
+| Data rights | Daily cleanup, data export, account deletion with 30 days to restore. Production timer not created |
+| Admin | Job logs with filters and cost (`GET /admin/logs`). Admins are set in the database |
+| Operations | One ID per job in logs, Sentry and LangSmith; stored cost and a monthly alert; database timeouts. Not tried with real Sentry or mail |
+| Quality | Admin review list; evaluation command for faithfulness and relevance. First run: faithfulness 0.87 (bar 0.90), relevance 0.93 |
+| Tests, evals, CI | Tests and smoke test work; CI written but not yet run; first evaluation done |
 
 ## Workflow per feature
 
@@ -75,7 +78,7 @@ review of the code, is in [plans/](plans/README.md).
 | [006](specs/006-schedules-alerts.md) | Schedules and alerts | 005 |
 | [007](specs/007-operate.md) | Operate | 006 |
 
-Specs 003-006 are approved; 007 is a draft: approve it before its first slice. Hosting is postponed to 007.
+Specs 003-007 are approved. Hosting is postponed to 007.
 
 ## Notes for later specs
 
@@ -83,4 +86,4 @@ Specs 003-006 are approved; 007 is a draft: approve it before its first slice. H
 - **004:** QStash calls signed endpoints; verify the signature (Celery runs the same steps in development). The job row is the source of truth. Each step finishes within Vercel's 300-second limit, saves its result and publishes the next step. Delivery can repeat, so every step must be safe to run twice. Watch the free limit of 1,000 messages a day: a job takes 5 to 13. Competitor page discovery moves here.
 - **005:** `quality_score` is internal and never returned. Reports are sent automatically (D8).
 - **006:** Timers: Celery beat in development and QStash schedules in production, replacing Vercel cron (D35). Alert scans take the short path (D5) and run periodically; the 5-minute target in the design is dropped. Choose the interval from cost. The dispatch timer runs every 5 minutes (D39).
-- **007:** a serverless app cannot be scraped reliably by Prometheus; decide between pushing metrics to a hosted Grafana or using Sentry and LangSmith alone. Reassess the circuit breaker against Neon's pooler.
+- **007:** metrics come from Sentry and LangSmith only (D44), and there is no circuit breaker (D45).

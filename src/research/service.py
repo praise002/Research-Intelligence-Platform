@@ -22,15 +22,11 @@ from src.providers.usage import Usage, measure_usage
 from src.research.creation import add_job
 from src.research.enums import JobStatus, TriggerSource
 from src.research.models import Job, JobCheckpoint
-from src.research.pipes import initial_state, publish_step
+from src.research.pipes import daily_limit_key, initial_state, publish_step
 from src.research.repository import JobCheckpointRepository, JobRepository
 
 # A day starts with the first run and lasts 24 hours (R-JOB-2).
 DAY_SECONDS = 86_400
-
-
-def _limit_key(user_id: uuid.UUID) -> str:
-    return f"rate_limit:research:{user_id}"
 
 
 @dataclass(frozen=True)
@@ -67,7 +63,7 @@ class ResearchService:
         if not competitor or competitor.user_id != user_id:
             raise NotFound("Competitor not found")
 
-        used = await redis.increment(_limit_key(user_id), ttl=DAY_SECONDS)
+        used = await redis.increment(daily_limit_key(user_id), ttl=DAY_SECONDS)
         if used > settings.ON_DEMAND_JOBS_PER_DAY:
             raise RateLimitExceeded("You have used all your research runs for today")
 
@@ -90,9 +86,11 @@ class ResearchService:
         if not competitors:
             return [], 0
         count = len(competitors)
-        used = await redis.increment(_limit_key(user_id), DAY_SECONDS, amount=count)
+        used = await redis.increment(
+            daily_limit_key(user_id), DAY_SECONDS, amount=count
+        )
         if used > settings.ON_DEMAND_JOBS_PER_DAY:
-            await redis.increment(_limit_key(user_id), DAY_SECONDS, amount=-count)
+            await redis.increment(daily_limit_key(user_id), DAY_SECONDS, amount=-count)
             raise RateLimitExceeded(
                 f"Running all {count} competitors needs more research runs than "
                 "you have left today"

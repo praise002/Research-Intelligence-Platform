@@ -5,8 +5,8 @@ A delivery that fails is repeated, JOB_STEP_ATTEMPTS times in all. A sent email
 is never sent again, and the record is kept whatever happens to it. A regular
 sweep queues the records whose message was lost.
 
-A record has `email_pending`, `delivery_attempts`, `delivery_lease_until` and
-`delivered_at`; its repository has `lock`, `list_stranded` and `update`.
+A record has `job_id`, `email_pending`, `delivery_attempts`,
+`delivery_lease_until` and `delivered_at`; its repository has `lock`, `list_stranded` and `update`.
 """
 
 import asyncio
@@ -25,6 +25,7 @@ from src.exceptions import ServiceError
 from src.jobs.enums import JobTask
 from src.jobs.exceptions import JobStepBusy, JobStepFailed
 from src.jobs.queue import JobQueue
+from src.monitoring import correlated
 
 log = get_logger(__name__)
 
@@ -37,6 +38,7 @@ class Email:
 
     send: Callable[[], Awaitable[None]]
     attempt: int
+    job_id: uuid.UUID | None  # the job that made the record
 
 
 class EmailDeliveryService(ABC):
@@ -63,7 +65,16 @@ class EmailDeliveryService(ABC):
             email = await self._claim(record_id, session)
         if email is None:
             return
+        # Logged under the job's ID, so one search finds the job and its email.
+        with correlated(email.job_id):
+            await self._send(record_id, email, session_factory)
 
+    async def _send(
+        self,
+        record_id: uuid.UUID,
+        email: Email,
+        session_factory: Callable[[], AsyncSession],
+    ) -> None:
         context = {f"{self.kind}_id": str(record_id)}
         try:
             async with asyncio.timeout(settings.EMAIL_TIMEOUT_SECONDS):
@@ -129,15 +140,20 @@ class EmailDeliveryService(ABC):
             raise JobStepBusy(retry_after=math.ceil(wait))
         if record.delivery_attempts >= settings.JOB_STEP_ATTEMPTS:
             # The last attempt ended without a word, as a killed process does.
-            log.error(
-                f"{self.kind}.delivery.abandoned",
-                **{f"{self.kind}_id": str(record_id)},
-            )
+            with correlated(record.job_id):
+                log.error(
+                    f"{self.kind}.delivery.abandoned",
+                    **{f"{self.kind}_id": str(record_id)},
+                )
             await self.repo.update(record, {"email_pending": False}, session)
             await session.commit()
             return None
 
-        email = Email(send=self.compose(record), attempt=record.delivery_attempts + 1)
+        email = Email(
+            send=self.compose(record),
+            attempt=record.delivery_attempts + 1,
+            job_id=record.job_id,
+        )
         await self.repo.update(
             record,
             {

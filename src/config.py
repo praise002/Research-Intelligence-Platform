@@ -68,6 +68,9 @@ class Settings(BaseSettings):
     POSTGRES_PORT: int = 5432
     POSTGRES_DB: str | None = None
 
+    DB_CONNECT_TIMEOUT_SECONDS: float = 10  # allows for a sleeping Neon database
+    DB_COMMAND_TIMEOUT_SECONDS: float = 30  # one statement; not migrations
+
     # ── Redis (cache, sessions, rate limits). Upstash uses rediss://
     REDIS_URL: str = "redis://redis:6379/0"
 
@@ -161,6 +164,18 @@ class Settings(BaseSettings):
     SOURCE_DEDUP_THRESHOLD: float = 0.92
     CREDIBILITY_SCORE_THRESHOLD: float = 0.5
 
+    # ── Evaluation: reports to review, and the bars of an evaluation run
+    REVIEW_MAX_RATING: int = 2  # stars; reports rated this low are listed
+    EVAL_FAITHFULNESS_THRESHOLD: float = 0.90  # average over the golden set
+    EVAL_RELEVANCE_THRESHOLD: float = 0.85
+    MAX_TOKENS_JUDGE: int = 4096  # one judgement, reasoning included
+
+    # ── Retention and data rights
+    REPORT_RETENTION_MONTHS: int = Field(default=12, ge=1)  # the newest is kept
+    ALERT_RETENTION_MONTHS: int = Field(default=12, ge=1)
+    JOB_RETENTION_DAYS: int = Field(default=90, ge=1)  # finished jobs
+    ACCOUNT_DELETION_GRACE_DAYS: int = Field(default=30, ge=1)
+
     # ── Caching TTLs (seconds)
     NEWS_CACHE_TTL: int = 86_400
     WEBSITE_CACHE_TTL: int = 604_800
@@ -196,7 +211,8 @@ class Settings(BaseSettings):
 
     # ── Cost monitoring
     MONTHLY_BUDGET_USD: float = 500.0
-    COST_ALERT_THRESHOLD: float = 400.0
+    COST_ALERT_THRESHOLD: float = 400.0  # model cost in one calendar month (UTC)
+    ADMIN_ALERT_EMAIL: str = ""  # gets the cost alert; empty means it is only logged
 
     # ── Observability
     LOG_LEVEL: str = "INFO"

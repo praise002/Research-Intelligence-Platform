@@ -58,7 +58,7 @@ draft with its evidence attached, not a verdict.
 | Sources from the competitor's pages, web search, news, reviews, Reddit, Hacker News, Bluesky | X, LinkedIn and other social networks (not planned) |
 | Checks on sources and on the report | Emailing reports: see [04 Reports](04-reports.md) |
 | Running in the background, with retries, and saving the report | Cancelling a job (not planned yet) |
-| Model cost in the logs; LangSmith traces, when switched on | Schedules and alerts (see [05](05-schedules-alerts.md)), evaluation datasets (spec 007) |
+| Model cost, stored per job; LangSmith traces, when switched on | Schedules and alerts (see [05](05-schedules-alerts.md)), cost alerts and evaluations (see [06](06-operations.md)) |
 
 ## How it works
 
@@ -195,10 +195,10 @@ Defined in [research/models.py](../../src/research/models.py) and
 
 | Store | Holds |
 |---|---|
-| `Job` table | One requested run: user, competitor, type, status and times |
+| `Job` table | One requested run: user, competitor, type, status, times and what it used. Removed 90 days after it ends |
 | `JobCheckpoint` table | An unfinished job's next step, step number, saved state, attempts and lease. Removed when the job ends |
 | `Report` table | The finished report, its source count and score, linked to its job; see [04 Reports](04-reports.md) |
-| `SourceEmbedding` table | One vector per kept source, grouped by run. Rows older than a day are removed by later runs |
+| `SourceEmbedding` table | One vector per kept source, grouped by run. Rows older than a day are removed by later runs and the daily cleanup |
 | `QueryCacheEntry` table | A query, its vector and its results, grouped by competitor |
 | Redis `search:*`, `page:*` | Cached searches and pages |
 | Redis `firecrawl:credits_used` | Backup-service credits spent so far |
@@ -339,7 +339,7 @@ Prices used for cost totals are in `LLM_PRICES` and must be kept current by hand
   then shows as pending or running for good; nothing sweeps such jobs yet.
 - **QStash is untested.** Publishing and signature checks are tested only against stand-ins.
 - **Repeated work.** A retried step pays for its model calls again.
-- **Cost.** Model cost is logged for each step but not stored. Search and backup credits are not in it.
+- **Cost.** Searches and backup credits are counted but not priced.
 - **Lost results.** Some search results are redirect links that cannot be read or cited.
 - **Cache savings are small,** because the model writes different queries each time.
 - **English only.**

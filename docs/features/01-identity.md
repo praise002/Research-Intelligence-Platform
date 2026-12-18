@@ -1,8 +1,9 @@
 # Identity: sign-in, tokens and profile
 
-**Last updated:** 2026-11-28
+**Last updated:** 2026-12-19
 **Specs:** [001 Stabilise](../specs/001-stabilise.md) ·
-[002 Conventions](../specs/002-conventions.md)
+[002 Conventions](../specs/002-conventions.md) ·
+[008 Password and admin sign-in](../specs/008-password-and-admin-auth.md)
 
 This document explains how people sign in to ARCIP, stay signed in, sign out and edit their profile.
 The specs are the contract; this is the explanation.
@@ -39,6 +40,10 @@ shared computer that morning, and choose "Sign out everywhere". No device can re
 more. A device that still holds an unexpired access token can use it until it runs out, at most an
 hour later.
 
+Ben does not use Google. Ben registers with an email address and a password, types in the 6-digit code
+that arrives, and is signed in. A month later Ben forgets the password, asks for a new code and sets a
+new one, which signs every other device out.
+
 When Tunde, a developer on the team, needs to disable a departed colleague, they mark that account
 inactive in the database. The colleague's next request is refused. There is no admin screen for this.
 
@@ -46,15 +51,15 @@ inactive in the database. The colleague's next request is refused. There is no a
 
 | Covered | Not covered |
 |---|---|
-| Sign-up and sign-in with Google | Email and password sign-in |
-| Access and refresh tokens, sign-out on one or all devices | Other sign-in providers |
-| A welcome email | Email verification codes, password reset |
-| Reading and editing the profile | Changing the email address, deleting the account or exporting data (spec 007, not built) |
-| A rate limit on sign-in routes | Admin screens and admin routes (spec 007, not built) |
+| Sign-up and sign-in with Google, or with an email and password | Two-step login, other providers |
+| Email verification codes, password reset and change | Changing the email address. Export and deletion are in [06 Operations](06-operations.md) |
+| Access and refresh tokens, sign-out on one or all devices | A route to disable a user |
+| A welcome email, and reading and editing the profile | Admin accounts, which are in [06 Operations](06-operations.md#admins) |
+| A rate limit on sign-in routes | |
 
 ## How it works
 
-### Signing in
+### Signing in with Google
 
 ```
 app            ARCIP                        Google
@@ -76,27 +81,57 @@ works once.
   characters.
 - The email address is stored in lower case.
 - A welcome email is queued for new users. If it cannot be sent, sign-in still succeeds.
+- Google must say the address is verified, and an account keeps the Google ID it first had.
+- A failure returns the browser to `FRONTEND_CALLBACK_URL?error=<err_code>`.
+
+### Signing in with a password
+
+```
+POST /register {first_name, last_name, email, password}   -> a 6-digit code is emailed
+POST /verify-email {email, otp}                           -> {access, refresh}
+POST /login {email, password}                             -> {access, refresh}
+```
+
+- A password has 8 to 64 characters with upper case, lower case, a digit and a symbol, and must be
+  hard to guess (`zxcvbn` score 3 or more). It is stored as an Argon2 hash.
+- A code lasts 10 minutes. Codes go out at most every 2 minutes and 4 times an hour. Five wrong tries
+  lock the address for an hour. Sign-up and reset codes are kept apart.
+- Registering an unverified address again replaces its name and password, but only when a new code is
+  sent, so a code always belongs to the password entered with it.
+- Answers do not show whether an address has an account, except on `register`.
+
+### Forgotten and changed passwords
+
+`forgot-password` emails a code, `verify-reset-otp` trades it for a reset token that works once within
+10 minutes, and `reset-password` sets the new password and ends every session. A signed-in user uses
+`change-password`, which needs the current one, ends the other sessions and returns a new pair.
+
+### Both ways of signing in
+
+- A Google user can set a password through `forgot-password`, and can then use either.
+- Google sign-in is refused for a verified password account.
+- If an address was registered with a password but never verified, its Google owner takes the account
+  over and that password is removed.
 
 ### Tokens
 
-Both are signed JSON Web Tokens carrying the user's ID, email and role.
+Both are signed JSON Web Tokens carrying the user's ID, email and session ID.
 
 | Token | Lasts | Setting | Checked against |
 |---|---|---|---|
-| Access | 60 minutes | `ACCESS_TOKEN_EXPIRY` | Its signature, then the user in the database |
-| Refresh | 7 days | `REFRESH_TOKEN_EXPIRY` | Its signature, and the list of active sessions in Redis |
+| Access | 60 minutes | `ACCESS_TOKEN_EXPIRY` | Its signature, the open session in Redis, then the user in the database |
+| Refresh | 7 days | `REFRESH_TOKEN_EXPIRY` | Its signature, and that it is its session's current token |
 
 Refreshing replaces the refresh token: each one works once. The user is read again from the database,
-so a disabled account is refused and a changed role takes effect. If two requests try to use the same
+so a disabled account is refused. If two requests try to use the same
 refresh token, only one gets a new pair.
 
 ### Signing out
 
-- **This device:** the app sends its refresh token, which is removed from the active sessions.
-- **Everywhere:** the app sends its access token, and all of the user's sessions are removed.
+- **This device:** the app sends its refresh token, and that session ends.
+- **Everywhere:** the app sends its access token, and all of the user's sessions end.
 
-Access tokens are not looked up in Redis, so signing out does not cancel one that has already been
-issued.
+Either way the session's access tokens stop working at once.
 
 ### Profile
 
@@ -113,9 +148,11 @@ The `User` table ([models.py](../../src/auth/models.py)):
 | `first_name`, `last_name` | Up to 50 characters; the last name may be empty |
 | `company` | Optional, editable |
 | `email` | Unique, not editable |
-| `google_id`, `auth_provider` | Set at sign-up |
+| `google_id`, `auth_provider` | Set for Google accounts |
+| `password_hash` | Empty until a password is set |
+| `is_email_verified` | True for Google accounts, and after the emailed code |
 | `is_active` | False blocks the account |
-| `role` | `user` or `admin` ([enums.py](../../src/auth/enums.py)); no route uses `admin` yet |
+| `deletion_requested_at` | Set while the account waits to be erased. Signing in within 30 days clears it and enables the account |
 | `plan` | `free` or `paid`; shown on the profile, not yet used |
 | `created_at`, `updated_at` | Set by the database |
 
@@ -123,17 +160,22 @@ Redis holds:
 
 | Key | Holds | Expires |
 |---|---|---|
-| `user_sessions:<user id>` | IDs of the user's active refresh tokens | 7 days after the latest token |
+| `sessions:user:<user id>` | Each open session and its current refresh token | 7 days after the latest token |
+| `otp:<purpose>:<email>` | An emailed code | 10 minutes |
+| `otp:cooldown:`, `otp:sends:`, `otp:attempts:`, `otp:locked:` `<email>` | Limits on codes | 2 minutes to 1 hour |
+| `reset_token:<hash>` | The user a reset token belongs to | 10 minutes |
 | `login_code:<code>` | A token pair waiting to be collected | 60 seconds |
-| `rate_limit:auth:<address>` | Request count | 60 seconds |
+| `rate_limit:<route>:<address>` | Request count | 60 seconds |
 
 ## Service layer
 
 | Part | Role |
 |---|---|
-| [AuthService](../../src/auth/service.py) | Google sign-in, token pairs, refresh and sign-out rules |
+| [AuthService](../../src/auth/service.py) | Google sign-in, refresh and sign-out rules |
+| [PasswordService](../../src/auth/password_service.py) | Registration, password sign-in, reset and change |
+| [sessions.py](../../src/auth/sessions.py) | Token pairs tied to a session, for users and admins |
 | [AuthRepository](../../src/auth/repository.py) | Reads and creates users |
-| [RedisService](../../src/auth/redis.py) | Active sessions and one-time codes |
+| [RedisService](../../src/auth/redis.py) | Sessions, emailed codes and reset tokens |
 | [dependencies.py](../../src/auth/dependencies.py) | Reads tokens from requests and finds the current user |
 | [security.py](../../src/auth/security.py) | Creates and decodes tokens |
 | [ProfileService](../../src/profile/service.py) | Reads and updates the profile |
@@ -147,6 +189,14 @@ Paths start with `/api/v1`. Interactive documentation is at `/api/v1/docs`.
 |---|---|---|
 | `GET /api/v1/auth/google` | nothing; open it in a browser | Redirects to Google |
 | `GET /api/v1/auth/google/callback` | called by Google | Finds or creates the user and redirects with a code. Not listed in the interactive documentation |
+| `POST /api/v1/auth/register` | `first_name`, `last_name`, `email`, `password` | 201; emails a code |
+| `POST /api/v1/auth/verify-email` | `email`, `otp` | Returns `access` and `refresh` |
+| `POST /api/v1/auth/resend-otp` | `email` | Sends another code |
+| `POST /api/v1/auth/login` | `email`, `password` | Returns `access` and `refresh` |
+| `POST /api/v1/auth/forgot-password` | `email` | Emails a reset code |
+| `POST /api/v1/auth/verify-reset-otp` | `email`, `otp` | Returns `reset_token` |
+| `POST /api/v1/auth/reset-password` | `reset_token`, `new_password`, `confirm_new_password` | Sets the password |
+| `POST /api/v1/auth/change-password` | access token; `current_password`, `new_password`, `confirm_new_password` | Returns a new pair |
 | `POST /api/v1/auth/token/exchange` | `{"code": "..."}` | Returns `access` and `refresh` |
 | `POST /api/v1/auth/token/refresh` | refresh token | Returns a new pair |
 | `POST /api/v1/auth/logout` | refresh token | Signs out this device |
@@ -174,7 +224,12 @@ Failures have this one, and validation failures add an `errors` object naming ea
 | `invalid_token` | 401 | Bad, expired or already used token |
 | `access_token_required` | 401 | A refresh token was sent where an access token is needed |
 | `refresh_token_required` | 401 | The reverse |
-| `google_auth_failed` | 401 | Google sign-in did not complete |
+| `google_auth_failed` | redirect | Google sign-in did not complete |
+| `invalid_email_or_password` | 401 | Wrong email or password |
+| `account_not_verified` | 403 | The emailed code has not been entered |
+| `user_already_exists` | 409 | Registering a verified or Google address |
+| `invalid_otp` | 400 | Wrong, expired, used or locked code |
+| `invalid_current_password` | 422 | Wrong current password |
 | `invalid_login_code` | 401 | Unknown, expired or used code |
 | `forbidden` | 403 | The account is disabled |
 | `not_found` | 404 | Profile not found |
@@ -185,10 +240,10 @@ Failures have this one, and validation failures add an `errors` object naming ea
 
 - Tokens are signed with `JWT_SECRET` using `JWT_ALGORITHM`.
 - `SECRET_KEY` signs the short-lived cookie that protects the Google sign-in round trip.
-- Sign-in, callback, exchange and refresh share a limit of `AUTH_RATE_LIMIT_PER_MINUTE` (20) per
-  client address ([rate_limit.py](../../src/rate_limit.py)). Sign-out is not limited.
-- An account that was not created through Google cannot be taken over by signing in with Google using
-  the same address: the attempt is refused.
+- Per client address and minute ([rate_limit.py](../../src/rate_limit.py)): 5 for register, login,
+  resend, forgot, reset and change; 20 for code checks; `AUTH_RATE_LIMIT_PER_MINUTE` (20), shared, for
+  Google, exchange and refresh. Sign-out is not limited.
+- A verified password account cannot be taken over by signing in with Google using the same address.
 - Requests are accepted only for the host names in `ALLOWED_HOSTS` (plus Vercel's own), and browser
   calls only from `BACKEND_CORS_ORIGINS` ([middleware.py](../../src/middleware.py)).
 - Each response carries an `X-Request-ID` header that also appears in the logs.
@@ -209,16 +264,17 @@ Failures have this one, and validation failures add an `errors` object naming ea
 | The welcome email fails | The failure is logged; sign-in succeeds |
 | The code is collected twice, or after 60 seconds | `invalid_login_code` |
 | A refresh token is used twice | The second use gets `invalid_token` |
-| A disabled user signs in, refreshes or calls the API | `forbidden` |
+| A disabled user signs in or refreshes | `forbidden` |
+| Signing in with a password while waiting to be erased | The account is restored |
 | A user with an empty last name edits it back to empty | Refused: a name cannot be blank |
 
 ## Known gaps
 
-- Google's `email_verified` flag is not checked.
-- Two first sign-ins by the same person at the same moment can end in a server error for one of them.
-- A failed Google sign-in answers the browser with raw error JSON instead of returning to the app.
-- Signing out does not cancel access tokens already issued (up to 60 minutes).
-- Password hashing and a role check exist in the code, but nothing uses them yet.
+- No two-step login, for users or admins.
+- There is no limit on wrong passwords per account, only per address.
+- `register` shows whether an address already has an account.
+- A sign-up code and a reset code share one send limit, so asking for both within 2 minutes sends one.
+- Every signed-in request reads Redis; if Redis is down, no request is authenticated.
 - Google sign-in and email delivery are tested with stand-ins, not against the real services by the
   automated tests.
 

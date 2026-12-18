@@ -23,6 +23,7 @@ redis==8.0.0
 Authlib==1.7.2
 PyJWT==2.13.0
 pwdlib==0.3.0
+zxcvbn==4.5.0
 argon2-cffi==25.1.0
 argon2-cffi-bindings==25.1.0
 bcrypt==5.0.0

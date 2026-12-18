@@ -9,10 +9,13 @@ from src.agent.enums import ResearchStep
 from src.agent.state import JOB_TYPES
 from src.agent.steps import FIRST_STEP, state_to_json
 from src.competitors.models import Competitor
+from src.custom_logging import get_logger
 from src.research.enums import TriggerSource
 from src.research.models import Job, JobCheckpoint
 from src.research.pipes import initial_state
 from src.research.repository import JobCheckpointRepository, JobRepository
+
+log = get_logger(__name__)
 
 
 async def add_job(
@@ -37,6 +40,12 @@ async def add_job(
             created_at=created_at,
         ),
         session,
+    )
+    # Joins the request that asked for the job, if any, to the job's ID.
+    log.info(
+        "research.job.created",
+        correlation_id=str(job.id),
+        job_type=str(job.job_type),
     )
     state = initial_state(competitor, job.id, trigger_source)
     state.update(scan_context or {})  # type: ignore[typeddict-item]

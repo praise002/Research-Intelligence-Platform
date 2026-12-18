@@ -68,5 +68,5 @@ async def test_google_callback_without_email_returns_401(
 
     response = await client.get(CALLBACK)
 
-    assert response.status_code == 401
-    assert response.json()["err_code"] == "google_auth_failed"
+    assert response.status_code == 307
+    assert query(response) == {"error": "google_auth_failed"}

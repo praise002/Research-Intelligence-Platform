@@ -3,23 +3,42 @@
 import uuid
 from datetime import datetime
 
+from sqlalchemy.orm import selectinload
 from sqlmodel import col, delete, exists, func, select, update
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.auth.models import User
 from src.competitors.models import Competitor
+from src.costs.pipes import usage_columns
+from src.providers.usage import Usage
 from src.reports.models import Report
 from src.repositories.base_repository import BaseRepository
 from src.research.enums import JobStatus, JobType
 from src.research.models import Job, JobCheckpoint, QueryCacheEntry, SourceEmbedding
+from src.research.schemas import JobFilterParams
 from src.schedule.enums import ScheduleStatus
 from src.schedule.models import Schedule
 
 RELEASE_LOCK_KEY = 6002  # any number no other advisory lock uses
 
 
+def _matching(filters: JobFilterParams) -> list:
+    conditions: list = []
+    if filters.status:
+        conditions.append(col(Job.status) == filters.status)
+    if filters.job_type:
+        conditions.append(col(Job.job_type) == filters.job_type)
+    if filters.competitor_id:
+        conditions.append(col(Job.competitor_id) == filters.competitor_id)
+    if filters.date_from:
+        conditions.append(col(Job.created_at) >= filters.date_from)
+    if filters.date_to:
+        conditions.append(col(Job.created_at) <= filters.date_to)
+    return conditions
+
+
 class JobRepository(BaseRepository[Job]):
-    """Research jobs, always listed per owning user."""
+    """Research jobs, listed per owning user except in the admin logs."""
 
     def __init__(self) -> None:
         super().__init__(Job)
@@ -41,6 +60,41 @@ class JobRepository(BaseRepository[Job]):
             select(func.count()).select_from(Job).where(Job.user_id == user_id)
         )
         return result.one()
+
+    async def list_all(
+        self, filters: JobFilterParams, session: AsyncSession
+    ) -> list[Job]:
+        """Every user's jobs, for admins, with their competitors loaded."""
+        result = await session.exec(
+            select(Job)
+            .options(selectinload(Job.competitor))  # type: ignore[arg-type]
+            .where(*_matching(filters))
+            .order_by(col(Job.created_at).desc(), col(Job.id))
+            .limit(filters.limit)
+            .offset(filters.offset)
+        )
+        return list(result.all())
+
+    async def count_all(self, filters: JobFilterParams, session: AsyncSession) -> int:
+        result = await session.exec(
+            select(func.count()).select_from(Job).where(*_matching(filters))
+        )
+        return result.one()
+
+    async def add_usage(
+        self, job_id: uuid.UUID, usage: Usage, session: AsyncSession
+    ) -> None:
+        """Adds to the job's totals. A deleted job is left alone."""
+        await session.exec(
+            update(Job)
+            .where(col(Job.id) == job_id)
+            .values(
+                {
+                    name: getattr(Job, name) + value
+                    for name, value in usage_columns(usage).items()
+                }
+            )
+        )
 
     async def list_due_for_scan(
         self, since: datetime, limit: int, session: AsyncSession

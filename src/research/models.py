@@ -38,6 +38,16 @@ class Job(SQLModel, table=True):
         default=JobStatus.pending
     )  # "pending" | "running" | "completed" | "failed"
     queue_message_id: str | None = None  # QStash message that runs this job
+    # Totals over every attempt of every step (R-OPS-5).
+    model_calls: int = Field(default=0, sa_column_kwargs={"server_default": "0"})
+    input_tokens: int = Field(default=0, sa_column_kwargs={"server_default": "0"})
+    output_tokens: int = Field(default=0, sa_column_kwargs={"server_default": "0"})
+    cost_usd: float = Field(default=0, sa_column_kwargs={"server_default": "0"})
+    unpriced_calls: int = Field(  # not included in cost_usd
+        default=0, sa_column_kwargs={"server_default": "0"}
+    )
+    search_calls: int = Field(default=0, sa_column_kwargs={"server_default": "0"})
+    firecrawl_credits: int = Field(default=0, sa_column_kwargs={"server_default": "0"})
     started_at: datetime | None = Field(
         default=None,
         sa_type=DateTime(timezone=True),  # type: ignore[call-overload]

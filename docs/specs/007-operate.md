@@ -1,6 +1,6 @@
 # Spec 007: Operate
 
-**Status:** Draft, awaiting approval
+**Status:** Approved 2026-11-29
 **Depends on:** spec 006
 
 ## Goal
@@ -39,8 +39,8 @@ The frontend.
 
 ## Design notes and open questions
 
-- Open: metrics. Prometheus does not suit a serverless app; proposed: Sentry and LangSmith only.
-- Open: whether a circuit breaker is still needed with Neon's pooler.
+- Metrics come from Sentry and LangSmith only; Prometheus does not suit a serverless app (D44).
+- No circuit breaker: short timeouts, limited retries and a report to Sentry (D45).
 - Trim unused packages before deploying: the install is likely over Vercel's size limit.
 - Closes acceptance criteria AC-STB-12 and AC-CNV-6.
 
@@ -76,7 +76,7 @@ Notion (collection only) and small spot checks, so treat the numbers as starting
 
 | ID | Finding | Evidence so far | What to measure or decide |
 |---|---|---|---|
-| E-14 | Cost is logged, not stored | About 7 US cents of model cost per run; search and Firecrawl credits are not totalled | Store per job (R-OPS-5) |
+| E-14 | Cost is logged, not stored (stored since 007.2, D47) | About 7 US cents of model cost per run; search and Firecrawl credits are not totalled | Store per job (R-OPS-5) |
 | E-15 | Prices are maintained by hand | `LLM_PRICES`; `gemini-3.8-flash` doubles on 2027-01-01 | Review on each model change |
 | E-16 | Network faults degrade runs and traces | One run lost two checks; trace uploads failed at times | Retry policy and alerts (R-OPS-8) |
 

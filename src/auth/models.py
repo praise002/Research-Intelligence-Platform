@@ -6,7 +6,7 @@ from pydantic import EmailStr
 from sqlalchemy import Column, DateTime, String, func
 from sqlmodel import Field, Relationship
 
-from src.auth.enums import UserPlan, UserRole
+from src.auth.enums import UserPlan
 from src.db.base import SQLModel
 
 if TYPE_CHECKING:
@@ -33,8 +33,18 @@ class User(SQLModel, table=True):
     )
     auth_provider: str | None = Field(max_length=50, default=None, nullable=True)
     is_active: bool = True
-    role: UserRole = Field(default=UserRole.user)
+    # None for an account that only signs in with Google.
+    password_hash: str | None = Field(default=None, max_length=255)
+    is_email_verified: bool = Field(
+        default=False, sa_column_kwargs={"server_default": "false"}
+    )
     plan: UserPlan = Field(default=UserPlan.free)
+    # Set while an account waits to be erased; signing in again clears it.
+    deletion_requested_at: datetime | None = Field(
+        default=None,
+        index=True,
+        sa_type=DateTime(timezone=True),  # type: ignore[call-overload]
+    )
 
     # one-to-many — cascade lives here, on the "one" side
     competitors: list["Competitor"] | None = Relationship(

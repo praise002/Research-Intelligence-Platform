@@ -8,9 +8,13 @@ from pydantic import BaseModel
 from redis.asyncio import Redis
 
 from src.alerts.delivery import AlertDeliveryService
+from src.auth.redis import RedisService
 from src.competitors.service import CompetitorService
+from src.costs.service import BudgetAlertService
+from src.custom_logging import get_logger
 from src.db.database import session_factory
 from src.jobs.enums import JobTask
+from src.jobs.exceptions import JobStepBusy, JobStepFailed
 from src.jobs.queue import JobQueue
 from src.jobs.schemas import (
     AlertDeliveryMessage,
@@ -18,8 +22,11 @@ from src.jobs.schemas import (
     ReportDeliveryMessage,
     ReportSweepMessage,
     ResearchStepMessage,
+    RetentionMessage,
     ScheduleDispatchMessage,
 )
+from src.monitoring import correlated, flush_reports
+from src.privacy.retention import RetentionService
 from src.reports.delivery import ReportDeliveryService
 from src.research.clients import live_research_clients
 from src.research.runner import ResearchStepService
@@ -33,9 +40,15 @@ MESSAGES: dict[JobTask, type[BaseModel]] = {
     JobTask.alert_delivery: AlertDeliveryMessage,
     JobTask.report_sweep: ReportSweepMessage,
     JobTask.schedule_dispatch: ScheduleDispatchMessage,
+    JobTask.retention: RetentionMessage,
 }
 
 Handler = Callable[[BaseModel], Awaitable[None]]
+
+log = get_logger(__name__)
+
+# What a message is about; the first it has is the delivery's correlation ID.
+ID_FIELDS = ("job_id", "report_id", "alert_id", "competitor_id")
 
 
 class JobDispatcher:
@@ -44,7 +57,21 @@ class JobDispatcher:
 
     async def run(self, task: JobTask, message: BaseModel) -> None:
         """Returns when the message is dealt with; raises to have it redelivered."""
-        await self.handlers[task](message)
+        record_id = next(
+            (getattr(message, name) for name in ID_FIELDS if hasattr(message, name)),
+            None,
+        )
+        try:
+            with correlated(record_id):
+                try:
+                    await self.handlers[task](message)
+                except (JobStepBusy, JobStepFailed):  # expected; already logged
+                    raise
+                except Exception:
+                    log.error("job.delivery.crashed", task=str(task), exc_info=True)
+                    raise
+        finally:
+            await flush_reports()
 
 
 def build_dispatcher(redis: Redis, queue: JobQueue) -> JobDispatcher:
@@ -74,9 +101,13 @@ def build_dispatcher(redis: Redis, queue: JobQueue) -> JobDispatcher:
     async def report_sweep(message: ReportSweepMessage) -> None:
         await ReportDeliveryService().queue_stranded(queue, session_factory)
         await AlertDeliveryService().queue_stranded(queue, session_factory)
+        await BudgetAlertService().check(session_factory)
 
     async def schedule_dispatch(message: ScheduleDispatchMessage) -> None:
         await ScheduledResearchService().dispatch(queue, session_factory)
+
+    async def retention(message: RetentionMessage) -> None:
+        await RetentionService().run(session_factory, RedisService(redis))
 
     return JobDispatcher(
         {
@@ -86,5 +117,6 @@ def build_dispatcher(redis: Redis, queue: JobQueue) -> JobDispatcher:
             JobTask.alert_delivery: alert_delivery,
             JobTask.report_sweep: report_sweep,
             JobTask.schedule_dispatch: schedule_dispatch,
+            JobTask.retention: retention,
         }
     )

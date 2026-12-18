@@ -27,7 +27,11 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     return password_hash.verify(plain_password, hashed_password)
 
 
-def create_access_token(user_data: dict, expires_delta: timedelta | None = None):
+def create_access_token(
+    user_data: dict,
+    expires_delta: timedelta | None = None,
+    token_type: str = "access",
+):
     if expires_delta:
         duration = expires_delta
     else:
@@ -37,7 +41,7 @@ def create_access_token(user_data: dict, expires_delta: timedelta | None = None)
     expiry = now + duration
 
     payload = {
-        "token_type": "access",
+        "token_type": token_type,
         "exp": expiry,
         "iat": now,
         "jti": str(uuid.uuid4()),
@@ -53,7 +57,9 @@ def create_access_token(user_data: dict, expires_delta: timedelta | None = None)
     return token
 
 
-def create_refresh_token(user_data: dict, expiry: timedelta | None = None):
+def create_refresh_token(
+    user_data: dict, expiry: timedelta | None = None, token_type: str = "refresh"
+):
     if expiry is None:
         expiry = timedelta(days=auth_settings.REFRESH_TOKEN_EXPIRY)
 
@@ -61,7 +67,7 @@ def create_refresh_token(user_data: dict, expiry: timedelta | None = None):
     jti = str(uuid.uuid4())
 
     payload = {
-        "token_type": "refresh",
+        "token_type": token_type,
         "exp": now + expiry,
         "iat": now,  # issued at in unix timestamp
         "jti": jti,

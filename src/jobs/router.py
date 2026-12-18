@@ -16,6 +16,7 @@ from src.jobs.schemas import (
     ReportDeliveryMessage,
     ReportSweepMessage,
     ResearchStepMessage,
+    RetentionMessage,
     ScheduleDispatchMessage,
 )
 from src.schemas import ApiResponse, ErrorResponse, ValidationErrorResponse
@@ -81,7 +82,10 @@ async def run_report_delivery(
     f"/{JobTask.report_sweep}",
     response_model=ApiResponse[None],
     summary="Queue unsent report and alert emails",
-    description="Called on a timer by the job queue only. Send an empty object.",
+    description=(
+        "Called on a timer by the job queue only. It also sends the monthly cost "
+        "alert when one is due. Send an empty object."
+    ),
     responses=_errors,
     dependencies=[Depends(signed_by_queue(JobTask.report_sweep))],
 )
@@ -120,3 +124,21 @@ async def run_alert_delivery(
 ) -> ApiResponse[None]:
     await dispatcher.run(JobTask.alert_delivery, message)
     return ApiResponse(message="Delivery handled")
+
+
+@router.post(
+    f"/{JobTask.retention}",
+    response_model=ApiResponse[None],
+    summary="Remove expired data",
+    description=(
+        "Called daily by the job queue only. Removes expired reports, alerts and "
+        "jobs, and erases accounts whose grace period is over. Send an empty object."
+    ),
+    responses=_errors,
+    dependencies=[Depends(signed_by_queue(JobTask.retention))],
+)
+async def run_retention(
+    message: RetentionMessage, dispatcher: Dispatcher
+) -> ApiResponse[None]:
+    await dispatcher.run(JobTask.retention, message)
+    return ApiResponse(message="Retention handled")

@@ -43,8 +43,13 @@ TEST_ENV = {
     "FRONTEND_HOST": "http://frontend.test",
     "BACKEND_CORS_ORIGINS": "",
     "SENTRY_DSN": "",
+    "ADMIN_ALERT_EMAIL": "",
     "LANGCHAIN_TRACING_V2": "false",
     "LANGCHAIN_API_KEY": "",
+    # Background threads can outlive the network guard: nothing they send may
+    # leave this machine. Nothing listens on port 9.
+    "LANGSMITH_ENDPOINT": "http://127.0.0.1:9",
+    "LANGCHAIN_ENDPOINT": "http://127.0.0.1:9",
     "OPENAI_API_KEY": "test",
     "GEMINI_API_KEY": "test",
     "SERPER_API_KEY": "test",
@@ -294,4 +299,49 @@ def committing_client(
 
     app.dependency_overrides[get_session] = real_session
     app.dependency_overrides[get_current_user] = lambda: committing_user
+    return client
+
+
+@pytest.fixture
+def token_for(redis_client: aioredis.Redis):
+    """An access token backed by a real session, as signing in would give."""
+    from src.auth.redis import RedisService
+    from src.auth.service import AuthService
+
+    async def issue(user) -> str:
+        tokens = await AuthService().create_token_pair(user, RedisService(redis_client))
+        return tokens["access"]
+
+    return issue
+
+
+@pytest.fixture
+async def admin(db_session: AsyncSession):
+    from src.admin.models import AdminUser
+
+    user = AdminUser(
+        email="root@example.com",
+        name="Root",
+        password_hash="unused",
+        is_superuser=True,
+    )
+    db_session.add(user)
+    await db_session.commit()
+    await db_session.refresh(user)
+    return user
+
+
+@pytest.fixture
+def admin_client(app, client: AsyncClient, admin) -> AsyncClient:
+    """A client that passes the admin checks as `admin`."""
+    from src.admin.dependencies import get_current_admin
+    from src.admin.models import AdminUser
+    from src.db.database import get_session
+
+    admin_id = admin.id
+
+    async def override(session: AsyncSession = Depends(get_session)):
+        return await session.get(AdminUser, admin_id)
+
+    app.dependency_overrides[get_current_admin] = override
     return client

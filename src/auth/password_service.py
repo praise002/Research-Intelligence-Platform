@@ -1,0 +1,186 @@
+"""Registration, password sign-in, reset and change."""
+
+from dataclasses import dataclass
+
+from sqlalchemy.exc import IntegrityError
+from sqlmodel.ext.asyncio.session import AsyncSession
+
+from src.auth import passwords
+from src.auth.exceptions import (
+    AccountNotVerified,
+    CurrentPasswordIncorrect,
+    InvalidCode,
+    InvalidCredentials,
+    InvalidToken,
+    UserAlreadyExists,
+    UserNotActive,
+)
+from src.auth.models import User
+from src.auth.redis import RedisService
+from src.auth.repository import AuthRepository
+from src.auth.schemas import RegisterRequest
+from src.auth.service import AuthService
+from src.custom_logging import get_logger
+
+log = get_logger(__name__)
+
+VERIFY = "verify_email"
+RESET = "password_reset"
+
+
+@dataclass(frozen=True)
+class EmailedCode:
+    """A code the caller must email."""
+
+    email: str
+    name: str
+    code: str
+
+
+class PasswordService:
+    def __init__(
+        self, auth: AuthService | None = None, repo: AuthRepository | None = None
+    ) -> None:
+        self.auth = auth or AuthService()
+        self.repo = repo or AuthRepository()
+
+    async def register(
+        self, data: RegisterRequest, session: AsyncSession, redis: RedisService
+    ) -> EmailedCode | None:
+        """
+        An unverified address may be registered again, and the latest details
+        win. They are saved only when a new code is sent, so a code always
+        belongs to the password that was entered with it.
+        """
+        user = await self.repo.get_by_email(data.email, session)
+        if user and (user.is_email_verified or user.google_id):
+            raise UserAlreadyExists()
+        # Hashed every time, so a skipped send does not answer faster.
+        details = {
+            "first_name": data.first_name,
+            "last_name": data.last_name,
+            "password_hash": await passwords.hash_async(data.password),
+        }
+        if not await redis.acquire_code_send(data.email):
+            if user is None:
+                await self._save_new(data.email, details, session)
+            return None
+        if user is None:
+            await self._save_new(data.email, details, session)
+        else:
+            await self.repo.update(user, details, session)
+            await session.commit()
+        code = await redis.create_code(VERIFY, data.email)
+        return EmailedCode(data.email, data.first_name, code)
+
+    async def _save_new(self, email: str, details: dict, session: AsyncSession) -> None:
+        try:
+            await self.repo.create(User(email=email, **details), session)
+            await session.commit()
+        except IntegrityError:  # registered by a request at the same moment
+            await session.rollback()
+            raise UserAlreadyExists() from None
+
+    async def resend_code(
+        self, email: str, session: AsyncSession, redis: RedisService
+    ) -> EmailedCode | None:
+        """Silent for unknown, verified and throttled addresses (R-AUTH-8)."""
+        user = await self.repo.get_by_email(email, session)
+        if user is None or user.is_email_verified:
+            return None
+        return await self._new_code(VERIFY, user, redis)
+
+    async def forgot(
+        self, email: str, session: AsyncSession, redis: RedisService
+    ) -> EmailedCode | None:
+        user = await self.repo.get_by_email(email, session)
+        if user is None or not user.is_email_verified:
+            return None
+        return await self._new_code(RESET, user, redis)
+
+    async def _new_code(
+        self, purpose: str, user: User, redis: RedisService
+    ) -> EmailedCode | None:
+        if not await redis.acquire_code_send(user.email):
+            return None
+        code = await redis.create_code(purpose, user.email)
+        return EmailedCode(user.email, user.first_name, code)
+
+    async def verify_email(
+        self, email: str, code: int, session: AsyncSession, redis: RedisService
+    ) -> tuple[User, dict[str, str]]:
+        user = await self.repo.get_by_email(email, session)
+        # Checked first, so guessing cannot lock a verified account.
+        if user is None or user.is_email_verified:
+            raise InvalidCode()
+        if not await redis.consume_code(VERIFY, email, code):
+            raise InvalidCode()
+        await self.repo.update(user, {"is_email_verified": True}, session)
+        await session.commit()
+        return user, await self.auth.create_token_pair(user, redis)
+
+    async def login(
+        self, email: str, password: str, session: AsyncSession, redis: RedisService
+    ) -> dict[str, str]:
+        user = await self.repo.get_by_email(email, session)
+        stored = user.password_hash if user else None
+        if not await passwords.matches(password, stored) or user is None:
+            raise InvalidCredentials()
+        if not user.is_email_verified:
+            raise AccountNotVerified()
+        if user.deletion_requested_at:
+            user = await self.auth.cancel_deletion(user.id, session)
+        if not user.is_active:
+            raise UserNotActive()
+        return await self.auth.create_token_pair(user, redis)
+
+    async def verify_reset_code(
+        self, email: str, code: int, session: AsyncSession, redis: RedisService
+    ) -> str:
+        user = await self.repo.get_by_email(email, session)
+        if user is None or not user.is_email_verified:
+            raise InvalidCode()
+        if not await redis.consume_code(RESET, email, code):
+            raise InvalidCode()
+        return await redis.create_reset_token(str(user.id))
+
+    async def reset(
+        self,
+        reset_token: str,
+        new_password: str,
+        session: AsyncSession,
+        redis: RedisService,
+    ) -> None:
+        user_id = await redis.pop_reset_token(reset_token)
+        user = await self.auth.get_user(user_id, session) if user_id else None
+        if user is None:
+            raise InvalidToken()
+        await self._set_password(user, new_password, session, redis)
+        log.info("auth.password.reset", user_id=str(user.id))
+
+    async def change(
+        self,
+        user: User,
+        current_password: str,
+        new_password: str,
+        session: AsyncSession,
+        redis: RedisService,
+    ) -> dict[str, str]:
+        """Ends every session, then starts a new one for this device."""
+        if not await passwords.matches(current_password, user.password_hash):
+            raise CurrentPasswordIncorrect()
+        await self._set_password(user, new_password, session, redis)
+        log.info("auth.password.changed", user_id=str(user.id))
+        return await self.auth.create_token_pair(user, redis)
+
+    async def _set_password(
+        self,
+        user: User,
+        new_password: str,
+        session: AsyncSession,
+        redis: RedisService,
+    ) -> None:
+        password_hash = await passwords.hash_async(new_password)
+        await self.repo.update(user, {"password_hash": password_hash}, session)
+        await session.commit()
+        await self.auth.revoke_all_tokens(str(user.id), redis)

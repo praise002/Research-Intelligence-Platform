@@ -3,7 +3,7 @@
 Things that are untested, unfinished, risky or decided without being asked. Add to this file as work
 goes on; mark an entry closed with the date rather than deleting it.
 
-Last updated: 2026-11-29
+Last updated: 2026-12-19
 
 ## Waiting for you
 
@@ -167,7 +167,7 @@ Last updated: 2026-11-29
 | # | Gap or choice | Effect |
 |---|---|---|
 | G-80 | Domain names in alert text are written with `[.]`, including company names such as monday[.]com. Bare IP addresses are left as written | Some alerts read oddly |
-| G-81 | A schedule or scan that keeps failing is only logged, on every tick; a failing scan also uses a place in the group | Needs the admin logs or error tracking to be noticed |
+| G-81 | A schedule or scan that keeps failing is only logged, on every tick; a failing scan also uses a place in the group | Reported to Sentry since 007.2, where Sentry is on |
 
 ## Carried over from spec 004 (not fixed)
 
@@ -190,11 +190,89 @@ Detail and proposed fixes are in [the feature plans](plans/README.md).
 | G-80 | Changing a competitor's address keeps the old site's saved pages, which skip the relevance check (F-01, high) | The wrong company can appear in reports and alerts |
 | G-81 | Discovery of an unreachable site ends as `ready` with four guessed paths (F-02) | The user cannot tell that discovery failed |
 | G-82 | Reports can use pages cached for 7 days (F-03). The overwriting of scan memory has a fix in the working tree, to be re-verified | Old prices in reports |
-| G-83 | Google `email_verified` is not checked and `google_id` is not compared at sign-in (F-04) | Accounts rest on the email address alone |
+| G-83 | Closed 2026-12-19: `email_verified` is checked and `google_id` compared | Fixed |
 | G-84 | Reports do not see earlier reports (F-06) | "Trends over time" is not delivered |
 | G-85 | A failed job stores no reason (F-07) | Neither the user nor an admin can see why |
 | G-86 | A disabled user's waiting jobs are still released and pending emails sent (F-19) | Work and email continue after disabling |
 | G-87 | Competitor names are unique case-sensitively (F-14) | The same company can be added twice |
+
+## Admin job logs (007.1)
+
+| # | Gap or choice | Effect |
+|---|---|---|
+| G-88 | Closed 2026-12-19: `scripts/create_superuser.py` creates admin accounts | Fixed |
+| G-89 | Logs are the job rows: no failure reason (G-85), attempts or current step, and no duration field | An admin sees that a job failed, not why |
+| G-90 | Logs filter by competitor but not by user, and show a user only as an ID | Finding one person's jobs means reading the IDs |
+| G-91 | Page discovery, email deliveries and sweeps are not jobs, so they are not listed | Their failures are only in the process logs |
+| G-92 | Admin reads are not recorded, and the route has no rate limit | No trace of who read other users' jobs |
+| G-93 | `created_at` has no index of its own | Listing slows as jobs grow; cleanup (007.4) limits the size |
+
+## Tracing, cost and failures (007.2)
+
+| # | Gap or choice | Effect |
+|---|---|---|
+| G-94 | Nothing has reached real Sentry, LangSmith or a mail server: no cost alert has been sent and no real job has stored a cost | Wiring errors would show only with the real services |
+| G-95 | Not counted: research run from the command line, calls cut off by a timeout or a killed process, and an attempt whose count could not be saved (logged) | The total can be below the provider's bill |
+| G-96 | Searches and Firecrawl credits have no price and do not count toward the threshold (D47) | Spend on them raises no alert |
+| G-97 | Jobs run before this change show zero cost; the first month's total starts at the upgrade | History is incomplete |
+| G-98 | With no `ADMIN_ALERT_EMAIL`, a crossing is logged once and never emailed for that month. A crash just after sending can send the alert twice (not through Resend within a day) | Set the address before the threshold is near |
+| G-99 | The cost alert depends on the sweep, which in production needs its QStash schedule (G-42) | No alert without it |
+| G-100 | Every error the app logs becomes a Sentry event, including each failed email attempt and refused Firecrawl page | An outage can use up the Sentry quota |
+| G-101 | A database outage answers 500, not 503, after up to 10 seconds to connect | Clients cannot tell an outage from a bug |
+| G-102 | `prometheus_client` is still installed, unused (D44) | Removed with the package trim in 007.5 |
+
+## Evaluations and review (007.3)
+
+| # | Gap or choice | Effect |
+|---|---|---|
+| G-103 | Closed 2026-11-29: three snapshots captured and one real evaluation run in LangSmith | AC-OPS-3 shown |
+| G-104 | The judge, writer and grader are all OpenAI (D53, E-3) | A shared blind spot would score well |
+| G-105 | The 0.90 and 0.85 bars have not been compared with human judgement, and openevals' prompts may count reasonable recommendations as unsupported | The first scores need reading before they are trusted |
+| G-106 | A run measures writing from saved sources: search, page reading, relevance and duplicate checks are not evaluated | Collection can get worse unnoticed (007.3b) |
+| G-107 | Models vary between runs and the writer may use its backup model; the experiment names only the configured models | Small score differences mean little |
+| G-108 | Snapshots hold text from other people's pages, with only the input guards' redaction | Read them before committing them |
+| G-109 | Evaluation cost is printed but not added to the monthly total | The budget alert does not see it |
+| G-110 | Ungraded reports are listed for review only when rated low | A grader outage goes unreviewed |
+| G-111 | Reading a report is recorded only in the logs; the admin sees the owner as an ID | No lasting audit trail |
+| G-112 | The development database has one competitor with an empty name and address, from June 2026, before validation | Delete it by hand |
+
+## First evaluation (2026-11-29, one run)
+
+| # | Finding | Effect |
+|---|---|---|
+| G-113 | Faithfulness 0.873 is below the 0.90 bar. The judge named speculation (lock-in, trends without history), and claims broader than their source | Reports overreach |
+| G-114 | The in-app factuality check said `clean` for all three reports in which the judge found unsupported claims (E-1) | The reader gets no warning |
+| G-115 | A different product named Giga AI (`toolfolio.com`) passed the relevance check and was reported as part of Giga (E-6, E-7) | Wrong-company claims |
+| G-116 | The Zendesk snapshot holds an unrelated Bluesky post (E-13); its saved pages were only four common paths (F-02) | Weaker material |
+| G-117 | The 12 drafted facts are unverified, and some rest on third-party pages | Confirm each before 007.3b scores them |
+| G-118 | The relevance judge found no distinct next-steps section in two reports | The report format may need one |
+
+## Retention and data rights (007.4)
+
+| # | Gap or choice | Effect |
+|---|---|---|
+| G-119 | Production needs a daily QStash schedule for `/jobs/retention` (with G-42) | Nothing expires or is erased without it |
+| G-120 | Erasure covers the database and Redis. LangSmith traces, Sentry events, mail provider records, server logs and database backups keep data on their own terms | A privacy notice must say so; set LangSmith retention |
+| G-121 | Files in `evals/` and LangSmith datasets are not touched by erasure | They hold public web text, not account data |
+| G-122 | The export leaves out internal scores (R-REP-6), costs and working state | Not literally every stored field about a user |
+| G-123 | The export is built in one request; a long history may exceed Vercel's 4.5 MB response limit | Split into a job before it does |
+| G-124 | Deletion needs only a valid access token | A stolen token can disable an account; signing in restores it within 30 days |
+| G-125 | No email confirms a deletion request, a restore or the erasure | A user may not notice a request they did not make |
+| G-126 | An admin who disables an account already awaiting erasure cannot stop its owner restoring it by signing in | Clear `deletion_requested_at` as well |
+| G-127 | During the 30 days, admins still see the account's jobs and listed reports | The data still exists |
+| G-128 | An email already being sent when deletion is requested still goes | At most one more message |
+
+## Password and admin sign-in (spec 008)
+
+| # | Gap or choice | Effect |
+|---|---|---|
+| G-129 | Migrated the local database 2026-12-19. Still to do: create your admin account | No admin access until then |
+| G-130 | No real Google sign-in or code email has been tried | `Check yourself` for spec 008 |
+| G-131 | No two-step login | A stolen password is enough, admins included |
+| G-132 | Wrong passwords are limited per address, not per account | Slow guessing from many addresses is possible |
+| G-133 | Every signed-in request reads Redis (D60) | Uses Upstash commands; a Redis outage stops all sign-ins and requests |
+| G-134 | `SENTRY_DSN` in the local `.env` holds text that is not a URL (seen 2026-12-19) | Commands that load `.env` outside Docker fail on settings |
+| G-135 | Someone who registers your address first can get you to verify their password (verify finding 1) | Account pre-hijacking; fix needs approval |
 
 ## Recorded elsewhere
 

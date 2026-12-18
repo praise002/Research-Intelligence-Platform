@@ -26,12 +26,15 @@ from src.agent.steps import run_step, state_from_json, state_to_json
 from src.alerts.models import Alert
 from src.alerts.repository import AlertRepository, ScanSourceRepository
 from src.config import settings
+from src.costs.pipes import month_of
+from src.costs.repository import MonthlyUsageRepository
 from src.custom_logging import get_logger
 from src.exceptions import ResearchJobError, ServiceError
 from src.jobs.enums import JobTask
 from src.jobs.exceptions import JobStepBusy, JobStepFailed
 from src.jobs.queue import JobQueue
-from src.providers.usage import measure_usage
+from src.monitoring import correlated
+from src.providers.usage import Usage, measure_usage
 from src.reports.enums import ReportStatus
 from src.reports.models import Report
 from src.reports.repository import ReportRepository
@@ -71,12 +74,14 @@ class ResearchStepService:
         report_repo: ReportRepository | None = None,
         alert_repo: AlertRepository | None = None,
         scan_source_repo: ScanSourceRepository | None = None,
+        usage_repo: MonthlyUsageRepository | None = None,
     ) -> None:
         self.job_repo = job_repo or JobRepository()
         self.checkpoint_repo = checkpoint_repo or JobCheckpointRepository()
         self.report_repo = report_repo or ReportRepository()
         self.alert_repo = alert_repo or AlertRepository()
         self.scan_source_repo = scan_source_repo or ScanSourceRepository()
+        self.usage_repo = usage_repo or MonthlyUsageRepository()
 
     async def run_step(
         self,
@@ -90,6 +95,19 @@ class ResearchStepService:
         Returns when the message needs no further delivery. Raises JobStepBusy
         or JobStepFailed when it does.
         """
+        with correlated(job_id):
+            await self._handle(
+                job_id, sequence, queue, session_factory, research_clients
+            )
+
+    async def _handle(
+        self,
+        job_id: uuid.UUID,
+        sequence: int,
+        queue: JobQueue,
+        session_factory: SessionFactory,
+        research_clients: ClientsFactory,
+    ) -> None:
         async with session_factory() as session:
             claim, unpublished = await self._claim(job_id, sequence, session)
         if unpublished is not None:
@@ -101,11 +119,14 @@ class ResearchStepService:
 
         try:
             with measure_usage() as usage:
-                async with asyncio.timeout(settings.JOB_STEP_TIMEOUT_SECONDS):
-                    async with research_clients() as clients:
-                        state, next_step = await run_step(
-                            claim.step, state_from_json(claim.state), clients
-                        )
+                try:
+                    async with asyncio.timeout(settings.JOB_STEP_TIMEOUT_SECONDS):
+                        async with research_clients() as clients:
+                            state, next_step = await run_step(
+                                claim.step, state_from_json(claim.state), clients
+                            )
+                finally:  # a failed or discarded attempt was paid for too
+                    await self._record_usage(job_id, usage, session_factory)
             # A result that cannot be saved is a failed attempt too.
             async with session_factory() as session:
                 saved = await self._save(claim, state, next_step, session)
@@ -125,6 +146,13 @@ class ResearchStepService:
             )
             async with session_factory() as session:
                 await self._record_failure(claim, final, session)
+            if final:
+                log.error(
+                    "research.job.failed",
+                    job_id=str(job_id),
+                    step=str(claim.step),
+                    exc_info=exc,
+                )
             if final:
                 return
             raise JobStepFailed() from exc
@@ -165,6 +193,12 @@ class ResearchStepService:
             # Every attempt ended without a word, as a killed process does.
             await self._fail(job, checkpoint, session)
             await session.commit()
+            log.error(
+                "research.job.failed",
+                job_id=str(job_id),
+                step=checkpoint.step,
+                reason="attempts_exhausted",
+            )
             return None, None
 
         checkpoint.attempts += 1
@@ -187,6 +221,29 @@ class ResearchStepService:
         )
         await session.commit()
         return claim, None
+
+    async def _record_usage(
+        self, job_id: uuid.UUID, usage: Usage, session_factory: SessionFactory
+    ) -> None:
+        """
+        Adds one attempt's use to the job and the month (R-OPS-5). It never
+        fails the step: the research matters more than the count.
+        """
+        if usage == Usage():
+            return
+        try:
+            async with session_factory() as session:
+                await self.job_repo.add_usage(job_id, usage, session)
+                month = month_of(datetime.now(UTC))
+                await self.usage_repo.add(month, usage, session)
+                await session.commit()
+        except Exception as exc:  # whatever it is, the step goes on
+            log.error(
+                "cost.record.failed",
+                job_id=str(job_id),
+                cost_usd=round(usage.cost_usd, 6),
+                error=type(exc).__name__,
+            )
 
     async def _owned(self, claim: Claim, session: AsyncSession) -> JobCheckpoint | None:
         """The checkpoint, unless another delivery has taken the step over."""

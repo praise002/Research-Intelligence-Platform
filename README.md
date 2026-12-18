@@ -1,10 +1,11 @@
 # Automated Research & Competitive Intelligence Platform
 
-Tracks your competitors, researches them and emails you reports and alerts. Admin tools, evaluations,
-privacy tools and hosting come in a later milestone.
+Tracks your competitors, researches them and emails you reports and alerts. Users can export or
+delete their data, and admins can read job logs and review weak reports (see
+[Operations](docs/features/06-operations.md)). Hosting comes later.
 See [the feature plan](docs/FEATURE_PLAN.md) for what exists and what is next.
 
-Working today: Google sign-in, profile, competitors with discovery of their key pages, research that
+Working today: Google and email/password sign-in, separate admin accounts, profile, competitors with discovery of their key pages, research that
 runs in the background, reports that can be read, searched and rated, research on a schedule, and
 daily alerts about important changes. Scheduled research and alerts have not yet run against the real
 services.
@@ -28,6 +29,12 @@ reload on code changes: `docker compose restart worker`. **Requesting research t
 AI and search services and spends credits.** An active schedule does the same by itself, and sends
 email.
 
+### Creating an admin
+
+```bash
+docker compose exec api python -m scripts.create_superuser --email you@example.com --name "Your Name"
+```
+
 ### Calling protected routes without a frontend
 
 ```bash
@@ -47,6 +54,9 @@ Add `SMOKE_RESEARCH=1` to also run one real research job (spends credits).
 1. Send the browser to `/api/v1/auth/google`.
 2. It returns to `FRONTEND_CALLBACK_URL?code=...&is_new=true|false`.
 3. `POST /api/v1/auth/token/exchange` with `{"code": "..."}` within 60 seconds to get the tokens.
+
+For email and password: `POST /api/v1/auth/register`, then `verify-email` with the emailed code, then
+`login`. See [Identity](docs/features/01-identity.md).
 
 ## Test
 

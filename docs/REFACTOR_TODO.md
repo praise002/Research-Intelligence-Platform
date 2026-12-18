@@ -133,3 +133,20 @@ pagination with `meta`, and requirement IDs cited in comments.
 | D41 | Alert scans (2026-11-29) | A scan is an `alert_scan` job of one step, started at most every 24 hours in the room research leaves in the current group. It reads the saved pages, one news and two opinion searches and community posts, without caches. Sources unchanged since the report or the last scan are not judged. Each change is one alert and one email, at most 5 a scan |
 | D42 | Backup page reading in scans (2026-11-29) | Alert scans keep using Firecrawl when a page cannot be read, accepting that its one-time credits are spent faster |
 | D43 | Pause (2026-11-29) | Pausing cancels the user's scheduled jobs and scans that are still waiting their turn, marked `cancelled`. Jobs already queued or running, run-now jobs and emails of saved results go on. Resuming does not restore them; a cancelled scan is due again at once |
+| D44 | Metrics (2026-11-29) | Sentry for errors and LangSmith for model traces; no Prometheus or Grafana |
+| D45 | Fast failure (2026-11-29) | No circuit breaker: short timeouts, the existing limited retries and a report to Sentry (R-OPS-8) |
+| D46 | Cost alert recipient (2026-11-29) | Email to `ADMIN_ALERT_EMAIL`; if empty, the crossing is only logged and reported to Sentry |
+| D47 | What is cost (2026-11-29) | Dollars are model calls only; searches and Firecrawl credits are stored as counts |
+| D48 | When cost is checked (2026-11-29) | With the 15-minute sweep, at most one alert per calendar month (UTC); the month just ended is checked too. A failed email is tried again at the next sweep |
+| D49 | Where cost is kept (2026-11-29) | On the job and in a monthly total that names no user, so deleting jobs does not lower the month. Every attempt counts, failed ones too |
+| D50 | Evaluation slices (2026-11-29) | First the review list and a run scoring faithfulness (0.90) and relevance (0.85) on average; recall, source precision, alerts and findings E-1 to E-16 follow in 007.3b |
+| D51 | Golden data (2026-11-29) | Sources are captured once per competitor and kept in `evals/golden_dataset/snapshots`; known facts are drafted from them and count only once a person confirms them. Three competitors to start |
+| D52 | Admin access to report text (2026-11-29) | Only reports on the review list (below 4.0, or rated 2 or less), each reading logged. The score is in no response (R-REP-6); the list gives the reasons |
+| D53 | Evaluation judge (2026-11-29) | The OpenAI evaluator model, without fallback; it shares a provider with the writer (E-3) |
+| D54 | Retention (2026-11-29) | Daily at 03:00 UTC: reports and alerts after 12 months, finished jobs after 90 days |
+| D55 | Last report (2026-11-29) | Each competitor's newest report is kept however old, so alert scans keep working |
+| D56 | Account deletion (2026-11-29) | The account is disabled at once (signed out, schedule paused, unfinished jobs cancelled, unsent emails dropped) and erased after 30 days |
+| D57 | Restoring (2026-11-29) | Signing in with Google within the 30 days restores the account; the schedule stays paused |
+| D58 | Admin accounts (2026-12-19) | A separate `admin_user` table with `is_superuser` and its own login, as SupportIQ has; `user.role` removed |
+| D59 | Password sign-in (2026-12-19) | SupportIQ's flow without two-step login; tokens stay in the response body |
+| D60 | Sign-out (2026-12-19) | Tokens belong to a session in Redis, so signing out cancels access tokens too, at one read per request |

@@ -22,7 +22,11 @@ def client_address(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-def rate_limit(scope: str) -> Callable[[Request], Awaitable[None]]:
+def rate_limit(
+    scope: str, limit: int | None = None
+) -> Callable[[Request], Awaitable[None]]:
+    """`limit` per minute and address; the sign-in default if none is given."""
+
     async def enforce(request: Request) -> None:
         redis = request.app.state.redis_client
         key = f"rate_limit:{scope}:{client_address(request)}"
@@ -30,7 +34,7 @@ def rate_limit(scope: str) -> Callable[[Request], Awaitable[None]]:
             pipe.set(key, 0, ex=WINDOW_SECONDS, nx=True)
             pipe.incr(key)
             _, count = await pipe.execute()
-        if count > settings.AUTH_RATE_LIMIT_PER_MINUTE:
+        if count > (limit or settings.AUTH_RATE_LIMIT_PER_MINUTE):
             raise RateLimitExceeded()
 
     return enforce

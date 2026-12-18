@@ -1,11 +1,12 @@
 from contextlib import asynccontextmanager
 
-import sentry_sdk
 from fastapi import FastAPI
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import RedirectResponse
 from fastapi.routing import APIRoute
 
+from src.admin.auth_router import router as admin_auth_router
+from src.admin.router import router as admin_router
 from src.alerts.router import router as alerts_router
 from src.auth.redis import RedisService
 from src.auth.router import router as auth_router
@@ -15,6 +16,8 @@ from src.custom_logging import setup_logging
 from src.error_registry import register_all_error_handlers
 from src.jobs.router import router as jobs_router
 from src.middleware import register_middleware
+from src.monitoring import init_sentry
+from src.privacy.router import router as privacy_router
 from src.profile.router import router as profile_router
 from src.providers.redis_client import create_redis
 from src.reports.router import router as reports_router
@@ -34,8 +37,7 @@ setup_logging()
 
 configure_tracing()
 
-if settings.SENTRY_DSN and settings.ENVIRONMENT != "local":
-    sentry_sdk.init(dsn=str(settings.SENTRY_DSN), enable_tracing=True)
+init_sentry()
 
 
 @asynccontextmanager
@@ -69,6 +71,7 @@ register_middleware(app)
 
 app.include_router(auth_router, prefix=f"/api/{VERSION}/auth", tags=["Auth"])
 app.include_router(profile_router, prefix=f"/api/{VERSION}/profile", tags=["Profile"])
+app.include_router(privacy_router, prefix=f"/api/{VERSION}/profile", tags=["Profile"])
 app.include_router(
     competitors_router, prefix=f"/api/{VERSION}/competitors", tags=["Competitors"]
 )
@@ -81,6 +84,10 @@ app.include_router(jobs_router, prefix=f"/api/{VERSION}/jobs", tags=["Jobs"])
 app.include_router(
     schedule_router, prefix=f"/api/{VERSION}/schedule", tags=["Schedule"]
 )
+app.include_router(
+    admin_auth_router, prefix=f"/api/{VERSION}/admin/auth", tags=["Admin auth"]
+)
+app.include_router(admin_router, prefix=f"/api/{VERSION}/admin", tags=["Admin"])
 
 
 def custom_openapi():

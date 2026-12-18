@@ -5,9 +5,10 @@ from datetime import datetime
 
 from sqlalchemy import ColumnElement, literal_column
 from sqlalchemy.orm import defer, selectinload
-from sqlmodel import func, or_, select
+from sqlmodel import col, exists, func, or_, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from src.config import settings
 from src.reports.models import Feedback, Report
 from src.repositories.base_repository import BaseRepository
 
@@ -15,8 +16,18 @@ from src.repositories.base_repository import BaseRepository
 SEARCH_LANGUAGE = literal_column("'english'")
 
 
+def _needs_review() -> ColumnElement[bool]:
+    """Scored below the quality bar, or rated low (R-OPS-4)."""
+    rated_low = exists().where(
+        col(Feedback.report_id) == col(Report.id),
+        col(Feedback.rating) <= settings.REVIEW_MAX_RATING,
+    )
+    low_score = col(Report.quality_score) < settings.QUALITY_SCORE_THRESHOLD
+    return or_(low_score, rated_low)
+
+
 class ReportRepository(BaseRepository[Report]):
-    """Reports, always listed per owning user."""
+    """Reports, listed per owning user except in the admin review list."""
 
     def __init__(self) -> None:
         super().__init__(Report)
@@ -26,6 +37,44 @@ class ReportRepository(BaseRepository[Report]):
         result = await session.exec(
             select(Report)
             .where(Report.id == id)
+            .options(
+                selectinload(Report.competitor),  # type: ignore[arg-type]
+                selectinload(Report.feedback),  # type: ignore[arg-type]
+            )
+        )
+        return result.first()
+
+    async def list_for_review(
+        self, limit: int, offset: int, session: AsyncSession
+    ) -> list[Report]:
+        """Every user's reports to review, newest first, without their text."""
+        result = await session.exec(
+            select(Report)
+            .where(_needs_review())
+            .options(
+                selectinload(Report.competitor),  # type: ignore[arg-type]
+                selectinload(Report.feedback),  # type: ignore[arg-type]
+                defer(Report.content, raiseload=True),  # type: ignore[arg-type]
+            )
+            .order_by(col(Report.created_at).desc(), col(Report.id))
+            .limit(limit)
+            .offset(offset)
+        )
+        return list(result.all())
+
+    async def count_for_review(self, session: AsyncSession) -> int:
+        result = await session.exec(
+            select(func.count()).select_from(Report).where(_needs_review())
+        )
+        return result.one()
+
+    async def get_for_review(
+        self, id: uuid.UUID, session: AsyncSession
+    ) -> Report | None:
+        """The report in full, only if it is one to review."""
+        result = await session.exec(
+            select(Report)
+            .where(Report.id == id, _needs_review())
             .options(
                 selectinload(Report.competitor),  # type: ignore[arg-type]
                 selectinload(Report.feedback),  # type: ignore[arg-type]

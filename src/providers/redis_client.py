@@ -54,7 +54,7 @@ class RedisClient:
                 return None
             return json.loads(raw)
         except RedisError as exc:
-            log.warning("redis.get.failed", key=key, error=str(exc))
+            log.error("redis.get.failed", key=key, error=str(exc))
             return None  # treat as cache miss, don't propagate — caching is an optimisation, not a dependency
 
     async def set(self, key: str, value: Any, ttl: int) -> bool:
@@ -72,7 +72,7 @@ class RedisClient:
             await self.redis.set(key, json.dumps(value), ex=ttl)
             return True
         except RedisError as exc:
-            log.warning("redis.set.failed", key=key, error=str(exc))
+            log.error("redis.set.failed", key=key, error=str(exc))
             return False  # caching failure should not block the pipeline
 
     async def delete(self, key: str) -> bool:
@@ -81,7 +81,7 @@ class RedisClient:
             await self.redis.delete(key)
             return True
         except RedisError as exc:
-            log.warning("redis.delete.failed", key=key, error=str(exc))
+            log.error("redis.delete.failed", key=key, error=str(exc))
             return False
 
     async def exists(self, key: str) -> bool:
@@ -89,7 +89,7 @@ class RedisClient:
         try:
             return bool(await self.redis.exists(key))
         except RedisError as exc:
-            log.warning("redis.exists.failed", key=key, error=str(exc))
+            log.error("redis.exists.failed", key=key, error=str(exc))
             return False
 
     async def increment(self, key: str, ttl: int, amount: int = 1) -> int:

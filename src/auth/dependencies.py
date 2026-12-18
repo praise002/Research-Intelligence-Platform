@@ -14,7 +14,6 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.auth.exceptions import (
     AccessTokenRequired,
-    GoogleAuthenticationFailed,
     InvalidToken,
     NotAuthenticated,
     RefreshTokenRequired,
@@ -22,12 +21,12 @@ from src.auth.exceptions import (
 )
 from src.auth.models import User
 from src.auth.oauth_config import oauth
+from src.auth.password_service import PasswordService
 from src.auth.redis import RedisService
 from src.auth.security import decode_token
 from src.auth.service import AuthService
 from src.custom_logging import get_logger
 from src.db.database import get_session
-from src.exceptions import InsufficientPermission
 
 log = get_logger(__name__)
 
@@ -62,13 +61,14 @@ class TokenBearer(HTTPBearer):
             raise InvalidToken()
         if token_data.get("token_type") != self.token_type:
             raise self.wrong_type()
-        if not token_data.get("jti") or not token_data.get("user", {}).get("user_id"):
+        claims = token_data.get("user", {})
+        if not (token_data.get("jti") and claims.get("user_id") and claims.get("sid")):
             raise InvalidToken()
         return token_data
 
 
 class AccessTokenBearer(TokenBearer):
-    """Access tokens are stateless: no Redis lookup."""
+    """Whether its session is still open is checked by the caller."""
 
     token_type = "access"
     wrong_type = AccessTokenRequired
@@ -88,9 +88,8 @@ async def valid_refresh_token(
     service: Annotated[AuthService, Depends(get_auth_service)],
     redis: Annotated[RedisService, Depends(get_redis)],
 ) -> dict:
-    """A refresh token that is still in the active-session list."""
-    user_id = token_data["user"]["user_id"]
-    if not await service.is_token_valid(user_id, token_data["jti"], redis):
+    """The current refresh token of an open session."""
+    if not await service.is_refresh_current(token_data, redis):
         raise InvalidToken()
     return token_data
 
@@ -99,7 +98,10 @@ async def get_current_user(
     token_data: Annotated[dict, Depends(access_token_bearer)],
     session: Annotated[AsyncSession, Depends(get_session)],
     service: Annotated[AuthService, Depends(get_auth_service)],
+    redis: Annotated[RedisService, Depends(get_redis)],
 ) -> User:
+    if not await service.is_session_active(token_data, redis):
+        raise InvalidToken()
     user = await service.get_user(token_data["user"]["user_id"], session)
     if not user:
         raise NotAuthenticated()
@@ -109,27 +111,17 @@ async def get_current_user(
 
 
 async def get_google_user(request: Request) -> dict:
-    """Finish the OAuth exchange with Google and return the user's profile."""
+    """
+    Finish the OAuth exchange with Google and return the user's profile, or an
+    empty one if that failed, so the callback can redirect with the error.
+    """
     try:
         token = await oauth.google.authorize_access_token(request)
     except (AuthlibBaseError, httpx.HTTPError) as exc:
         log.warning("auth.google.exchange_failed", error=str(exc))
-        raise GoogleAuthenticationFailed() from exc
+        return {}
     return token.get("userinfo") or {}
 
 
-class RoleChecker:
-    """
-    Allow only the given roles:
-    `Depends(RoleChecker([UserRole.admin]))`.
-    """
-
-    def __init__(self, allowed_roles: list[str]) -> None:
-        self.allowed_roles = allowed_roles
-
-    def __call__(
-        self, current_user: Annotated[User, Depends(get_current_user)]
-    ) -> bool:
-        if current_user.role in self.allowed_roles:
-            return True
-        raise InsufficientPermission()
+def get_password_service() -> PasswordService:
+    return PasswordService()

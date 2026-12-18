@@ -12,6 +12,7 @@ from redis.exceptions import RedisError
 
 from src.config import settings
 from src.custom_logging import get_logger
+from src.providers.usage import record_firecrawl_credit
 
 log = get_logger(__name__)
 
@@ -51,13 +52,16 @@ class FirecrawlClient:
             )
         except httpx.HTTPError as exc:
             # The page may still have been scraped and billed: keep it counted.
-            log.warning("firecrawl.request.failed", url=url, error=str(exc))
+            record_firecrawl_credit()
+            log.error("firecrawl.request.failed", url=url, error=str(exc))
             return None
 
         if response.status_code != httpx.codes.OK:
-            log.warning("firecrawl.request.refused", status=response.status_code)
+            log.error("firecrawl.request.refused", status=response.status_code)
             await self._release_credit()  # no document, so no charge
             return None
+
+        record_firecrawl_credit()
 
         try:
             data = response.json()["data"]

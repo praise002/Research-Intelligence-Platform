@@ -87,7 +87,7 @@ class CommunityClient(ABC):
             TypeError,
             AttributeError,  # not the expected shape
         ) as exc:
-            log.warning("community.search.failed", source=self.name, error=str(exc))
+            log.error("community.search.failed", source=self.name, error=str(exc))
             raise ServiceError(f"{self.name} is unavailable") from exc
         return [post for post in posts if _names(competitor_name, post.text)][:limit]
 

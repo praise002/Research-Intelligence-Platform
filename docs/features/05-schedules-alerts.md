@@ -178,7 +178,8 @@ Defined in [schedule/models.py](../../src/schedule/models.py),
 | `JobCheckpoint` | `release_at`: when a job started by the timer may be queued |
 
 `next_run_at` and `last_run_at` are stored in UTC and are not shown by the API. Deleting a competitor
-deletes its alerts and fingerprints.
+deletes its alerts and fingerprints. Alerts older than 12 months are removed: see
+[06 Operations](06-operations.md#retention).
 
 ## Service layer
 

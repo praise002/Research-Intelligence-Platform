@@ -4,6 +4,7 @@ import sys
 import structlog
 
 from src.config import settings
+from src.monitoring import report_errors
 
 
 def setup_logging() -> None:
@@ -18,6 +19,8 @@ def setup_logging() -> None:
         # Adds ISO 8601 timestamp to every event
         # e.g. "2026-05-07T14:30:00.123456Z"
         structlog.processors.TimeStamper(fmt="iso"),
+        # Sends errors to Sentry, while the exception is still an object
+        report_errors,
         # If an exception was passed, format it as a string
         # so it appears in the JSON output rather than crashing the renderer
         structlog.processors.format_exc_info,

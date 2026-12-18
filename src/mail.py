@@ -8,6 +8,7 @@ raise ServiceError instead, so their delivery can be tried again.
 
 import asyncio
 import uuid
+from datetime import date
 
 import jinja2
 import resend
@@ -32,6 +33,8 @@ resend.api_key = settings.RESEND_API_KEY
 
 EMAIL_TEMPLATES = {
     "welcome": ("welcome_message.mjml", "Account Verified"),
+    "verify_email": ("code.mjml", "Verify your email"),
+    "password_reset": ("code.mjml", "Reset your password"),
     "test": ("test_email.mjml", "Test Email"),
 }
 
@@ -83,7 +86,11 @@ async def _deliver(subject: str, email_to: str, html: str) -> None:
 
 
 def send_email_by_type(
-    background_tasks: BackgroundTasks, email_type: str, email_to: str, name: str
+    background_tasks: BackgroundTasks,
+    email_type: str,
+    email_to: str,
+    name: str,
+    **extra: str,
 ) -> None:
     """Queue one of the known emails."""
     template_name, subject = EMAIL_TEMPLATES[email_type]
@@ -91,6 +98,8 @@ def send_email_by_type(
         "name": name,
         "project_name": settings.PROJECT_NAME,
         "frontend_host": settings.FRONTEND_HOST,
+        "subject": subject,
+        **extra,
     }
     try:
         html = render_mjml_template(template_name, context)
@@ -155,3 +164,32 @@ async def send_alert_email(
         await _send(subject, email_to, html, idempotency_key)
     except Exception as exc:  # template, configuration or provider
         raise ServiceError("Alert email not sent") from exc
+
+
+async def send_budget_alert_email(
+    email_to: str,
+    *,
+    month: date,
+    cost_usd: float,
+    unpriced_calls: int,
+    search_calls: int,
+    firecrawl_credits: int,
+    idempotency_key: str,
+) -> None:
+    """Raises ServiceError if the email was not accepted."""
+    month_name = f"{month:%B %Y}"
+    context = {
+        "month_name": month_name,
+        "project_name": settings.PROJECT_NAME,
+        "cost": f"{cost_usd:,.2f}",
+        "threshold": f"{settings.COST_ALERT_THRESHOLD:,.2f}",
+        "budget": f"{settings.MONTHLY_BUDGET_USD:,.2f}",
+        "unpriced_calls": unpriced_calls,
+        "search_calls": search_calls,
+        "firecrawl_credits": firecrawl_credits,
+    }
+    try:
+        html = render_mjml_template("budget_alert.mjml", context)
+        await _send(f"Cost alert: {month_name}", email_to, html, idempotency_key)
+    except Exception as exc:  # template, configuration or provider
+        raise ServiceError("Cost alert email not sent") from exc

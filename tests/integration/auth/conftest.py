@@ -9,6 +9,7 @@ def google_user() -> dict:
         "sub": "google-123",
         "email": "Mary.Jane@Example.com",
         "given_name": "Mary Jane",
+        "email_verified": True,
     }
 
 

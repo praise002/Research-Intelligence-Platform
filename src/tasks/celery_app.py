@@ -4,13 +4,14 @@ Celery, so nothing else may import this module at load time.
 
     celery -A src.tasks.celery_app worker --beat --loglevel=info
 
-`--beat` also runs the timers for the report sweep and for scheduled research;
-only one process may have it.
+`--beat` also runs the timers for the report sweep, for scheduled research and
+for the daily cleanup; only one process may have it.
 """
 
 import asyncio
 
 from celery import Celery
+from celery.schedules import crontab
 from kombu.exceptions import OperationalError
 
 from src.config import settings
@@ -18,6 +19,7 @@ from src.custom_logging import get_logger, setup_logging
 from src.exceptions import ServiceError
 from src.jobs.dispatch import MESSAGES, build_dispatcher
 from src.jobs.enums import JobTask
+from src.monitoring import init_sentry
 from src.providers.redis_client import create_redis
 from src.tracing import configure_tracing
 
@@ -42,6 +44,12 @@ RUN_JOB = "jobs.run"
 PUBLISH_RETRIES = {"max_retries": 2, "interval_start": 0, "interval_step": 0.5}
 
 app.conf.beat_schedule = {
+    # A time of day, not an interval: restarts would keep putting that off.
+    "retention": {
+        "task": RUN_JOB,
+        "schedule": crontab(hour=3, minute=0),  # UTC
+        "args": [str(JobTask.retention), {}],
+    },
     "report-sweep": {
         "task": RUN_JOB,
         "schedule": settings.DELIVERY_SWEEP_INTERVAL_SECONDS,
@@ -95,3 +103,4 @@ def run_job(self, task: str, payload: dict) -> None:
 def configure_worker(**_: object) -> None:
     setup_logging()
     configure_tracing()
+    init_sentry()

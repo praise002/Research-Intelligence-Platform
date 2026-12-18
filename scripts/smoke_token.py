@@ -11,10 +11,12 @@ import uuid
 
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from src.auth.security import create_access_token
+from src.auth.redis import RedisService
+from src.auth.service import AuthService
 from src.config import settings
 from src.db.database import create_engine
 from src.db.models import User
+from src.providers.redis_client import create_redis
 
 
 async def main() -> None:
@@ -30,11 +32,10 @@ async def main() -> None:
         await session.commit()
     await engine.dispose()
 
-    print(
-        create_access_token(
-            {"user_id": str(user.id), "email": user.email, "role": "user"}
-        )
-    )
+    redis_client = create_redis(settings.REDIS_URL)
+    tokens = await AuthService().create_token_pair(user, RedisService(redis_client))
+    await redis_client.aclose()
+    print(tokens["access"])
 
 
 if __name__ == "__main__":

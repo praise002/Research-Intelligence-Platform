@@ -12,6 +12,11 @@ from src.jobs.queue import JobQueue
 from src.research.enums import TriggerSource
 
 
+def daily_limit_key(user_id: uuid.UUID) -> str:
+    """Where Redis counts a user's research runs of the day (R-JOB-2)."""
+    return f"rate_limit:research:{user_id}"
+
+
 async def publish_step(queue: JobQueue, job_id: uuid.UUID, sequence: int) -> None:
     await queue.publish(
         JobTask.research_step,

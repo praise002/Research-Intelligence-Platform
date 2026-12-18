@@ -1,10 +1,12 @@
 import uuid
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 from pydantic import ValidationError
+from sqlalchemy.exc import IntegrityError
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from src.auth.config import auth_settings
+from src.auth import sessions
 from src.auth.exceptions import (
     GoogleAuthenticationFailed,
     InvalidLoginCode,
@@ -15,13 +17,12 @@ from src.auth.models import User
 from src.auth.redis import RedisService
 from src.auth.repository import AuthRepository
 from src.auth.schemas import UserCreateOAuth
-from src.auth.security import create_access_token, create_refresh_token, decode_token
 from src.custom_logging import get_logger
+from src.privacy.pipes import erase_after
 
 log = get_logger(__name__)
 
 GOOGLE = "google"
-SECONDS_PER_DAY = 86_400
 
 
 @dataclass(frozen=True)
@@ -47,61 +48,69 @@ class AuthService:
     async def create_token_pair(
         self, user: User, redis: RedisService
     ) -> dict[str, str]:
-        """Issue tokens and register the refresh token's ID as an active session."""
-        claims = {"email": user.email, "user_id": str(user.id), "role": user.role.value}
-        refresh_token = create_refresh_token(claims)
-        payload = decode_token(refresh_token)
-        if not payload:
-            raise InvalidToken()
-
-        await redis.add_jti_to_user_sessions(
-            user_id=claims["user_id"],
-            jti=payload["jti"],
-            expiry_seconds=auth_settings.REFRESH_TOKEN_EXPIRY * SECONDS_PER_DAY,
-        )
-        return {"access": create_access_token(claims), "refresh": refresh_token}
+        """Start a new session and issue its tokens."""
+        return await sessions.open_session(sessions.USER, user.id, user.email, redis)
 
     async def refresh(
         self, token_data: dict, session: AsyncSession, redis: RedisService
     ) -> dict[str, str]:
         """
-        Rotate a refresh token. The user is reloaded so a disabled account or a
-        changed role takes effect, and only the request that removes the old
-        token ID gets a new pair.
+        Rotate a refresh token. The user is reloaded so a disabled account takes
+        effect, and only the request that replaces the old token gets a new pair.
         """
-        user_id = token_data["user"]["user_id"]
-        user = await self.get_user(user_id, session)
+        user = await self.get_user(token_data["user"]["user_id"], session)
         if user is None:
             raise InvalidToken()
         if not user.is_active:
             raise UserNotActive()
-        if not await redis.remove_jti_from_user_sessions(user_id, token_data["jti"]):
-            raise InvalidToken()
-        return await self.create_token_pair(user, redis)
+        return await sessions.rotate_session(
+            sessions.USER, token_data, user.email, redis
+        )
 
-    async def revoke_token(self, user_id: str, jti: str, redis: RedisService) -> None:
-        await redis.remove_jti_from_user_sessions(user_id=user_id, jti=jti)
+    async def revoke_session(self, token_data: dict, redis: RedisService) -> None:
+        """Ends one session: its refresh token and its access tokens."""
+        await redis.end_session(
+            sessions.subject(sessions.USER, token_data["user"]["user_id"]),
+            token_data["user"]["sid"],
+        )
 
     async def revoke_all_tokens(self, user_id: str, redis: RedisService) -> None:
-        await redis.delete_all_user_sessions(user_id=user_id)
+        await redis.end_all_sessions(sessions.subject(sessions.USER, user_id))
 
-    async def is_token_valid(self, user_id: str, jti: str, redis: RedisService) -> bool:
-        return await redis.is_jti_in_user_sessions(user_id=user_id, jti=jti)
+    async def is_session_active(self, token_data: dict, redis: RedisService) -> bool:
+        return await redis.has_session(
+            sessions.subject(sessions.USER, token_data["user"]["user_id"]),
+            token_data["user"]["sid"],
+        )
+
+    async def is_refresh_current(self, token_data: dict, redis: RedisService) -> bool:
+        current = await redis.current_refresh_jti(
+            sessions.subject(sessions.USER, token_data["user"]["user_id"]),
+            token_data["user"]["sid"],
+        )
+        return current == token_data["jti"]
 
     async def sign_in_with_google(
         self, profile: dict, session: AsyncSession, redis: RedisService
     ) -> GoogleSignInResult:
         """Sign in or register, and return a one-time code for the tokens."""
         email = (profile.get("email") or "").lower()
-        if not email or not profile.get("sub"):
+        # Unverified addresses could belong to someone else (R-AUTH-10).
+        if (
+            not email
+            or not profile.get("sub")
+            or profile.get("email_verified") is not True
+        ):
             raise GoogleAuthenticationFailed()
 
         user = await self.repo.get_by_email(email, session)
-        is_new = user is None
+        is_new = False
         if user is None:
-            user = await self._register_google_user(profile, email, session)
-        elif user.auth_provider != GOOGLE:
-            raise GoogleAuthenticationFailed()
+            user, is_new = await self._register_google_user(profile, email, session)
+        if user.google_id != profile["sub"]:
+            user = await self._claim_unverified(user, profile["sub"], session)
+        if user.deletion_requested_at:
+            user = await self.cancel_deletion(user.id, session)
         if not user.is_active:
             raise UserNotActive()
 
@@ -109,9 +118,47 @@ class AuthService:
         code = await redis.create_login_code(tokens)
         return GoogleSignInResult(user=user, code=code, is_new=is_new)
 
+    async def _claim_unverified(
+        self, user: User, google_id: str, session: AsyncSession
+    ) -> User:
+        """
+        Whoever registered this address never proved they own it, and Google
+        says this person does. Their password is removed. Any other mismatch is
+        refused (R-AUTH-11, R-AUTH-12).
+        """
+        if user.google_id or user.is_email_verified:
+            raise GoogleAuthenticationFailed()
+        await self.repo.update(
+            user,
+            {
+                "google_id": google_id,
+                "auth_provider": GOOGLE,
+                "password_hash": None,
+                "is_email_verified": True,
+            },
+            session,
+        )
+        await session.commit()
+        return user
+
+    async def cancel_deletion(self, user_id: uuid.UUID, session: AsyncSession) -> User:
+        """Signing in within the grace period restores the account (R-OPS-7)."""
+        user = await self.repo.lock(user_id, session)
+        if user is None:  # erased just now
+            raise GoogleAuthenticationFailed()
+        requested = user.deletion_requested_at
+        if requested and datetime.now(UTC) < erase_after(requested):
+            await self.repo.update(
+                user, {"is_active": True, "deletion_requested_at": None}, session
+            )
+            await session.commit()
+            log.info("auth.account.restored", user_id=str(user_id))
+        return user
+
     async def _register_google_user(
         self, profile: dict, email: str, session: AsyncSession
-    ) -> User:
+    ) -> tuple[User, bool]:
+        """Returns the user, and whether this request created them."""
         first_name = (
             profile.get("given_name") or profile.get("name") or email.split("@")[0]
         )
@@ -126,9 +173,16 @@ class AuthService:
         except ValidationError as exc:
             log.warning("auth.google.profile_rejected", errors=exc.error_count())
             raise GoogleAuthenticationFailed() from exc
-        user = await self.repo.create_oauth(data, session)
-        await session.commit()
-        return user
+        try:
+            user = await self.repo.create_oauth(data, session)
+            await session.commit()
+        except IntegrityError:  # another sign-in created it first (R-IDN-1)
+            await session.rollback()
+            existing = await self.repo.get_by_email(email, session)
+            if existing is None:
+                raise GoogleAuthenticationFailed() from None
+            return existing, False
+        return user, True
 
     async def exchange_login_code(
         self, code: str, redis: RedisService

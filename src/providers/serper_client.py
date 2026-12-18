@@ -9,6 +9,7 @@ from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponen
 from src.config import settings
 from src.custom_logging import get_logger
 from src.exceptions import ServiceError
+from src.providers.usage import record_search
 
 log = get_logger(__name__)
 
@@ -52,6 +53,7 @@ class SerperClient:
     async def _post(self, path: str, payload: dict) -> dict:
         response = await self.client.post(path, json=payload)
         response.raise_for_status()
+        record_search()
         return response.json()
 
     async def search(

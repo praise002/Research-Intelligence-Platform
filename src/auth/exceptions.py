@@ -34,3 +34,28 @@ class GoogleAuthenticationFailed(ARCIPError):
 class InvalidLoginCode(ARCIPError):
     message = "This sign-in code is invalid or has expired"
     error_code = "invalid_login_code"
+
+
+class InvalidCredentials(ARCIPError):
+    message = "Invalid email or password"
+    error_code = "invalid_email_or_password"
+
+
+class AccountNotVerified(ARCIPError):
+    message = "Verify your email address before signing in"
+    error_code = "account_not_verified"
+
+
+class UserAlreadyExists(ARCIPError):
+    message = "An account with this email already exists"
+    error_code = "user_already_exists"
+
+
+class InvalidCode(ARCIPError):
+    message = "This code is invalid or has expired"
+    error_code = "invalid_otp"
+
+
+class CurrentPasswordIncorrect(ARCIPError):
+    message = "The current password is incorrect"
+    error_code = "invalid_current_password"

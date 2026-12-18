@@ -1,3 +1,5 @@
+import uuid
+
 from sqlmodel import select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -14,6 +16,16 @@ class AuthRepository(BaseRepository[User]):
 
     async def get_by_email(self, email: str, session: AsyncSession) -> User | None:
         result = await session.exec(select(User).where(User.email == email))
+        return result.first()
+
+    async def lock(self, id: uuid.UUID, session: AsyncSession) -> User | None:
+        """Held until the transaction ends."""
+        result = await session.exec(
+            select(User)
+            .where(User.id == id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
         return result.first()
 
     async def create_oauth(

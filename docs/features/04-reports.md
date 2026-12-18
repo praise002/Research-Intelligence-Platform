@@ -136,6 +136,8 @@ Defined in [models.py](../../src/reports/models.py).
 
 A job has at most one report, and a report at most one rating; the database enforces both. Research
 saves reports with `status` `completed`. Deleting a competitor deletes its reports and their ratings.
+Reports older than 12 months are removed, except each competitor's newest: see
+[06 Operations](06-operations.md#retention).
 
 ## Service layer
 
@@ -219,7 +221,8 @@ The full list for review, with numbers, is in [Known gaps](../KNOWN_GAPS.md).
 - **A duplicate is possible** with SMTP if a send succeeds but recording it fails.
 - **Older reports** saved before email delivery was added are never sent.
 - **Search** is tuned for English and does not rank by relevance.
-- **Ratings** cannot be changed, and nothing reads them yet.
+- **Ratings** cannot be changed. Only admins act on them, through the review list in
+  [06 Operations](06-operations.md#admins).
 
 ## Status
 
