@@ -272,7 +272,7 @@ Detail and proposed fixes are in [the feature plans](plans/README.md).
 | G-132 | Wrong passwords are limited per address, not per account | Slow guessing from many addresses is possible |
 | G-133 | Every signed-in request reads Redis (D60) | Uses Upstash commands; a Redis outage stops all sign-ins and requests |
 | G-134 | `SENTRY_DSN` in the local `.env` holds text that is not a URL (seen 2026-12-19) | Commands that load `.env` outside Docker fail on settings |
-| G-135 | Someone who registers your address first can get you to verify their password (verify finding 1) | Account pre-hijacking; fix needs approval |
+| G-135 | Closed 2026-12-19: `verify-email` needs the registration password | Fixed |
 
 ## Recorded elsewhere
 

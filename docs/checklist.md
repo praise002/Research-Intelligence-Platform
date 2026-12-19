@@ -514,5 +514,5 @@ service layer; API reference; security; third-party services; edge cases; known 
   change what the story says, so update it with them.
 - Spec 008 (2026-12-19): 008.1 Google and sign-out gaps, 008.2 register and login, 008.3 password
   reset and change, 008.4 admin accounts. Built together, so their tests were not seen failing first.
-  Real Google and real email were not tried (`Check yourself`). Verified 2026-12-19 with 1 major finding open
-  (register pre-hijack, see verification.md).
+  Real Google and real email were not tried (`Check yourself`). Verified 2026-12-19; the one major finding
+  (register pre-hijack) is fixed.

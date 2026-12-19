@@ -56,12 +56,20 @@ async def register(client: AsyncClient, password: str = PASSWORD, email=EMAIL):
     )
 
 
+async def verify(client: AsyncClient, code: int, password: str = PASSWORD):
+    return await client.post(
+        f"{AUTH}/verify-email",
+        json={"email": EMAIL, "otp": code, "password": password},
+    )
+
+
 @pytest.fixture
 async def account(client: AsyncClient, outbox, code_from) -> dict:
     """A registered and verified account; returns its tokens."""
     await register(client)
     response = await client.post(
-        f"{AUTH}/verify-email", json={"email": EMAIL, "otp": await code_from()}
+        f"{AUTH}/verify-email",
+        json={"email": EMAIL, "otp": await code_from(), "password": PASSWORD},
     )
     return response.json()["data"]
 
@@ -127,7 +135,7 @@ async def test_register_again_before_the_cooldown_keeps_code_and_password(
     await register(client, NEW_PASSWORD)
 
     assert outbox.await_count == 1
-    await client.post(f"{AUTH}/verify-email", json={"email": EMAIL, "otp": code})
+    await verify(client, code)
 
     assert (await login(client)).status_code == 200
     assert (await login(client, NEW_PASSWORD)).status_code == 401
@@ -140,12 +148,41 @@ async def test_register_again_after_the_cooldown_takes_the_new_password(
     await redis_client.delete(f"otp:cooldown:{EMAIL}")
     await register(client, NEW_PASSWORD)
 
-    await client.post(
-        f"{AUTH}/verify-email", json={"email": EMAIL, "otp": await code_from()}
-    )
+    await verify(client, await code_from(), NEW_PASSWORD)
 
     assert (await login(client, NEW_PASSWORD)).status_code == 200
     assert (await login(client)).status_code == 401
+
+
+async def test_a_code_does_not_activate_someone_elses_password(
+    client: AsyncClient, outbox, code_from, redis_client
+):
+    """
+    A stranger registers the address first. The owner, registering inside the
+    cooldown, holds a code that must not switch the stranger's password on.
+    """
+    await register(client, NEW_PASSWORD)  # the stranger
+    await register(client)  # the owner: no second code yet
+    code = await code_from()
+
+    refused = await verify(client, code)
+
+    assert refused.status_code == 400
+    assert (await login(client, NEW_PASSWORD)).status_code == 403  # unverified
+    await redis_client.delete(f"otp:cooldown:{EMAIL}")
+    await register(client)
+    assert (await verify(client, await code_from())).status_code == 200
+
+
+async def test_wrong_password_does_not_count_against_the_code(
+    client: AsyncClient, outbox, code_from
+):
+    await register(client)
+    code = await code_from()
+    for _ in range(6):
+        await verify(client, code, NEW_PASSWORD)
+
+    assert (await verify(client, code)).status_code == 200
 
 
 @pytest.mark.parametrize(
@@ -165,11 +202,9 @@ async def test_five_wrong_codes_lock_out_the_right_one(
     right = await code_from()
     wrong = right + 1 if right < 999_999 else right - 1
     for _ in range(5):
-        await client.post(f"{AUTH}/verify-email", json={"email": EMAIL, "otp": wrong})
+        await verify(client, wrong)
 
-    response = await client.post(
-        f"{AUTH}/verify-email", json={"email": EMAIL, "otp": right}
-    )
+    response = await verify(client, right)
 
     assert response.status_code == 400
     assert response.json()["err_code"] == "invalid_otp"

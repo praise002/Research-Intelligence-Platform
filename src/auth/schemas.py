@@ -88,6 +88,11 @@ class CodeRequest(EmailRequest):
     otp: int = Field(ge=100_000, le=999_999, examples=[123456])
 
 
+class VerifyEmailRequest(CodeRequest):
+    # The one chosen at registration, so a code cannot activate anyone else's.
+    password: Password
+
+
 class LoginRequest(EmailRequest):
     password: Password
 

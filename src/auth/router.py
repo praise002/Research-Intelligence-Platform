@@ -36,6 +36,7 @@ from src.auth.schemas import (
     ResetPasswordRequest,
     ResetTokenData,
     TokenPairData,
+    VerifyEmailRequest,
 )
 from src.auth.service import AuthService
 from src.config import settings
@@ -114,18 +115,21 @@ async def register(
     "/verify-email",
     response_model=ApiResponse[TokenPairData],
     summary="Verify an email address",
-    description="Exchange the emailed code for tokens.",
-    responses=_errors(_400="Invalid or expired code"),
+    description=(
+        "Exchange the emailed code for tokens. Send the password chosen at "
+        "registration too."
+    ),
+    responses=_errors(_400="Invalid or expired code, or wrong password"),
     dependencies=[_limit("verify", 20)],
 )
 async def verify_email(
-    body: CodeRequest,
+    body: VerifyEmailRequest,
     background_tasks: BackgroundTasks,
     session: Session,
     service: Passwords,
     redis: Redis,
 ) -> ApiResponse[TokenPairData]:
-    user, tokens = await service.verify_email(body.email, body.otp, session, redis)
+    user, tokens = await service.verify_email(body, session, redis)
     send_email_by_type(background_tasks, "welcome", user.email, user.first_name)
     return ApiResponse(message="Email verified", data=tokens)
 

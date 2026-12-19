@@ -18,7 +18,7 @@ from src.auth.exceptions import (
 from src.auth.models import User
 from src.auth.redis import RedisService
 from src.auth.repository import AuthRepository
-from src.auth.schemas import RegisterRequest
+from src.auth.schemas import RegisterRequest, VerifyEmailRequest
 from src.auth.service import AuthService
 from src.custom_logging import get_logger
 
@@ -107,13 +107,19 @@ class PasswordService:
         return EmailedCode(user.email, user.first_name, code)
 
     async def verify_email(
-        self, email: str, code: int, session: AsyncSession, redis: RedisService
+        self, data: VerifyEmailRequest, session: AsyncSession, redis: RedisService
     ) -> tuple[User, dict[str, str]]:
-        user = await self.repo.get_by_email(email, session)
-        # Checked first, so guessing cannot lock a verified account.
-        if user is None or user.is_email_verified:
+        """
+        The password must be the stored one: otherwise someone who registered
+        this address first could have its owner activate their password.
+        """
+        user = await self.repo.get_by_email(data.email, session)
+        stored = user.password_hash if user else None
+        right_password = await passwords.matches(data.password, stored)
+        # Checked before the code, so strangers' guesses cannot lock it.
+        if user is None or user.is_email_verified or not right_password:
             raise InvalidCode()
-        if not await redis.consume_code(VERIFY, email, code):
+        if not await redis.consume_code(VERIFY, data.email, data.otp):
             raise InvalidCode()
         await self.repo.update(user, {"is_email_verified": True}, session)
         await session.commit()

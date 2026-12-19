@@ -88,7 +88,7 @@ works once.
 
 ```
 POST /register {first_name, last_name, email, password}   -> a 6-digit code is emailed
-POST /verify-email {email, otp}                           -> {access, refresh}
+POST /verify-email {email, otp, password}                 -> {access, refresh}
 POST /login {email, password}                             -> {access, refresh}
 ```
 
@@ -98,6 +98,8 @@ POST /login {email, password}                             -> {access, refresh}
   lock the address for an hour. Sign-up and reset codes are kept apart.
 - Registering an unverified address again replaces its name and password, but only when a new code is
   sent, so a code always belongs to the password entered with it.
+- Verifying needs the code and the password, so a code cannot activate a password somebody else
+  chose for the address. Both mistakes answer `invalid_otp`; registering again sends a fresh code.
 - Answers do not show whether an address has an account, except on `register`.
 
 ### Forgotten and changed passwords
@@ -190,7 +192,7 @@ Paths start with `/api/v1`. Interactive documentation is at `/api/v1/docs`.
 | `GET /api/v1/auth/google` | nothing; open it in a browser | Redirects to Google |
 | `GET /api/v1/auth/google/callback` | called by Google | Finds or creates the user and redirects with a code. Not listed in the interactive documentation |
 | `POST /api/v1/auth/register` | `first_name`, `last_name`, `email`, `password` | 201; emails a code |
-| `POST /api/v1/auth/verify-email` | `email`, `otp` | Returns `access` and `refresh` |
+| `POST /api/v1/auth/verify-email` | `email`, `otp`, `password` | Returns `access` and `refresh` |
 | `POST /api/v1/auth/resend-otp` | `email` | Sends another code |
 | `POST /api/v1/auth/login` | `email`, `password` | Returns `access` and `refresh` |
 | `POST /api/v1/auth/forgot-password` | `email` | Emails a reset code |
@@ -228,7 +230,7 @@ Failures have this one, and validation failures add an `errors` object naming ea
 | `invalid_email_or_password` | 401 | Wrong email or password |
 | `account_not_verified` | 403 | The emailed code has not been entered |
 | `user_already_exists` | 409 | Registering a verified or Google address |
-| `invalid_otp` | 400 | Wrong, expired, used or locked code |
+| `invalid_otp` | 400 | Wrong, expired, used or locked code, or on `verify-email` a wrong password |
 | `invalid_current_password` | 422 | Wrong current password |
 | `invalid_login_code` | 401 | Unknown, expired or used code |
 | `forbidden` | 403 | The account is disabled |

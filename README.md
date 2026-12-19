@@ -55,8 +55,8 @@ Add `SMOKE_RESEARCH=1` to also run one real research job (spends credits).
 2. It returns to `FRONTEND_CALLBACK_URL?code=...&is_new=true|false`.
 3. `POST /api/v1/auth/token/exchange` with `{"code": "..."}` within 60 seconds to get the tokens.
 
-For email and password: `POST /api/v1/auth/register`, then `verify-email` with the emailed code, then
-`login`. See [Identity](docs/features/01-identity.md).
+For email and password: `POST /api/v1/auth/register`, then `verify-email` with the emailed code and the
+password, then `login`. See [Identity](docs/features/01-identity.md).
 
 ## Test
 

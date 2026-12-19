@@ -1,32 +1,32 @@
 # Verification Report
 
-**Scope:** all uncommitted changes on `stabilise-001`: spec 007 (slices 007.1 to 007.4 and 007.6) and
-spec 008 (password sign-in, admin accounts, identity gaps)
+**Scope:** the uncommitted change on `stabilise-001`: `verify-email` now needs the registration
+password (fix for the previous run's major finding), with its documents. Findings still open from the
+previous run, on commit `c43001c`, are carried over and were not re-audited
 **Date:** 2026-12-19
 **Blockers:** 0
-**Major:** 1
+**Major:** 0
 **Minor:** 6
 **Verdict:** PASS
-**Not verified:** real Google sign-in; a real code, report, alert or cost email; a new evaluation run
-(AC-OPS-3 rests on the run of 2026-11-29 recorded in the checklist); real Sentry, LangSmith and QStash;
-AC-OPS-7 (CI and preview deployment, slices 007.5 and 007.7); a dependency audit (`pip-audit` is not
-installed); the `Check yourself` steps
+**Not verified:** real Google sign-in; a real code, report, alert or cost email; a new evaluation run;
+real Sentry, LangSmith and QStash; CI and a preview deployment; a dependency audit (`pip-audit` is not
+installed)
 
-The code, tests and this check come from the same working sessions, so it is not an independent
-review. Spec 007 tests were judged from their names and assertion lines, not read in full. Spec 008
-tests were written with the code, not seen failing first.
+Written and checked in the same session, so this is not an independent review.
 
 ## Findings
 
 | # | Severity | Location | Finding | Why it matters | Remediation |
 |---|---|---|---|---|---|
-| 1 | major | `src/auth/password_service.py` `register` | If someone registers your address first and you register while no new code can be sent (within 2 minutes, or after 4 sends in an hour), the code in your inbox still verifies their password. Entering it activates an account they can sign in to. A later registration by them can also send you a code for their password | Account pre-hijacking. It needs timing and you entering the code; a password reset removes their access | Require the password in `verify-email` and check it against the stored hash. It changes R-AUTH-2 and the API, so it needs approval |
 | 2 | minor | `tests/integration/auth/` | No test for: a Google user setting a password (R-AUTH-13), a code expiring, or the rate limits on user register, login and code routes (R-AUTH-9) | A later change could break them unnoticed | Add the three tests |
 | 3 | minor | `scripts/create_superuser.py` | No automated test of the script; the service behind it is tested | Argument handling could break | Add a test |
 | 4 | minor | `src/admin/auth_service.py` | A deactivated admin cannot be reactivated, and the email cannot be reused | Needs database access | Add `--reactivate` |
-| 5 | minor | `src/auth/redis.py` `_VERIFY_CODE` | Five wrong guesses lock an address's codes for an hour, and anyone can make them | Someone can delay another person's sign-up or reset | Lock per address and caller, or shorten |
+| 5 | minor | `src/auth/redis.py` `_VERIFY_CODE` | Five wrong guesses lock an address's codes for an hour. Anyone can make them on a reset code; on a sign-up code only someone who knows the registration password | Someone can delay another person's sign-up or reset | Lock per address and caller, or shorten |
 | 6 | minor | `docs/specs/007-operate.md` AC-OPS-1 | Says a non-admin gets 403; since spec 008 a user token gets 401 | The specs disagree | Reword AC-OPS-1 |
-| 7 | minor | `scripts/smoke.py` | Expected 403 for a user on the review list (found and fixed in this run) | The smoke test failed | Fixed |
+| 8 | minor | `src/auth/exceptions.py` `InvalidCode` | A wrong password on `verify-email` answers "This code is invalid or has expired" | A person may not guess that the password is wrong; registering again recovers | Name the password in the message for this route |
+
+Previous finding 1 (account pre-hijacking) is fixed: the new test failed before the change (200 where
+400 is expected) and passes now.
 
 ## Requirement map
 
@@ -35,7 +35,7 @@ Test files are under `tests/`.
 | ID | Proof | Status |
 |---|---|---|
 | AC-AUTH-1 | `integration/auth/test_password.py` register, verify, login, unverified refusal; HTTP run | verified |
-| AC-AUTH-2 | same file: five wrong codes, code works once | verified, except expiry (finding 2) |
+| AC-AUTH-2 | same file: five wrong codes, code works once, wrong password does not count | verified, except expiry (finding 2) |
 | AC-AUTH-3 | same file: reset ends sessions, token works once; HTTP run | verified |
 | AC-AUTH-4 | same file: identical answers | verified |
 | AC-AUTH-5 | same file: weak passwords | verified |
@@ -56,17 +56,15 @@ Test files are under `tests/`.
 
 ```
 venv/bin/pytest -q
-994 passed, 1 warning in 234.50s (0:03:54)
+996 passed, 1 warning in 155.10s (0:02:35)
 
-venv/bin/ruff check src tests            All checks passed!
-venv/bin/ruff check scripts migrations   All checks passed!
+venv/bin/ruff check src tests
+All checks passed!
 ```
 
-- Migration: up, down and up on a throwaway database; then applied to the local development database
-  (`d1f8b3a6c5e2` to `a4b7c1d9e2f3`) after a backup.
+- Over HTTP with mail pointed at a dead port: a stranger and the owner register one address; the
+  owner's code with the owner's password is refused (400), a request without a password is 422,
+  registering again and verifying succeeds, and the stranger's password then fails (401). No
+  tracebacks and neither password in the logs.
 - `scripts/smoke.py` with the API and worker: 0 failures (research not included).
-- Over HTTP with mail pointed at a dead port: register, verify, login, logout, forgot, reset, change,
-  admin login, logs, review list, refresh, logout, and the Google failure redirect answered as
-  expected. No tracebacks and neither test password in the logs.
-- Secret search over changed and untracked files: hits only on placeholders (`.env.example:23`,
-  `tests/integration/ops/test_failures.py:40,65`).
+- Secret search over changed and untracked files: no hits.

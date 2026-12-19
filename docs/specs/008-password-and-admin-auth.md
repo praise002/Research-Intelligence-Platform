@@ -21,7 +21,7 @@ admin password reset by email (the script resets it). The frontend.
 | ID | Requirement |
 |---|---|
 | R-AUTH-1 | Register with name, email and password. A 6-digit code is emailed; no tokens yet |
-| R-AUTH-2 | Verifying the code marks the email verified and returns tokens. The code can be resent |
+| R-AUTH-2 | Verifying the code with the registration password marks the email verified and returns tokens. The code can be resent |
 | R-AUTH-3 | Login takes email and password. An unverified account is refused |
 | R-AUTH-4 | Forgot password: email a code, exchange it for a single-use reset token, set a new password. All sessions end |
 | R-AUTH-5 | A signed-in user changes their password. Other sessions end and a new token pair is returned |
@@ -103,3 +103,5 @@ manual run with your own Google account and mailbox.
 - `resend-otp`, `forgot-password` and code checks never report a cooldown or lock, unlike SupportIQ,
   because only real accounts would get those answers.
 - Reset tokens are random values in Redis, not signed tokens.
+- `verify-email` also takes the password (approved 2026-12-19), which SupportIQ does not. Without it,
+  whoever registered an address first could have its owner activate their password.
