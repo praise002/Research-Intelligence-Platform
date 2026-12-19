@@ -109,3 +109,18 @@ class RedisClient:
             log.error("redis.increment.failed", key=key, error=str(exc))
             raise ServiceError("Rate limit check unavailable") from exc
         return count
+
+    async def counter(self, key: str) -> tuple[int, int]:
+        """
+        A count and the seconds left of its window; (0, 0) when nothing is
+        counted. A failure is raised, as for `increment`.
+        """
+        try:
+            async with self.redis.pipeline(transaction=True) as pipe:
+                pipe.get(key)
+                pipe.ttl(key)
+                count, ttl = await pipe.execute()
+        except RedisError as exc:
+            log.error("redis.counter.failed", key=key, error=str(exc))
+            raise ServiceError("Usage is unavailable") from exc
+        return int(count or 0), max(ttl, 0)

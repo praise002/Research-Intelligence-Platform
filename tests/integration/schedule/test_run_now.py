@@ -77,7 +77,7 @@ async def test_run_now_without_competitors_starts_nothing(
 async def test_run_now_counts_one_run_per_competitor(
     auth_client: AsyncClient, current_user, db_session, monkeypatch
 ):
-    monkeypatch.setattr(settings, "ON_DEMAND_JOBS_PER_DAY", 4)
+    monkeypatch.setattr(settings, "FREE_RUNS_PER_DAY", 4)
     [first, _] = await add_competitors(db_session, current_user.id, 2)
     trigger = {"competitor_id": str(first)}
 
@@ -91,7 +91,7 @@ async def test_run_now_counts_one_run_per_competitor(
 async def test_run_now_too_few_runs_left_returns_429_and_uses_none(
     auth_client: AsyncClient, current_user, db_session, job_queue, monkeypatch
 ):
-    monkeypatch.setattr(settings, "ON_DEMAND_JOBS_PER_DAY", 2)
+    monkeypatch.setattr(settings, "FREE_RUNS_PER_DAY", 2)
     [first, *_] = await add_competitors(db_session, current_user.id, 3)
     trigger = {"competitor_id": str(first)}
 

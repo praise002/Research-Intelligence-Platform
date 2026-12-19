@@ -6,6 +6,11 @@ class CompetitorAlreadyExists(ARCIPError):
     error_code = "competitor_already_exists"
 
 
+class CompetitorLimitReached(ARCIPError):
+    message = "Your plan does not allow more competitors"
+    error_code = "competitor_limit_reached"
+
+
 class SourceDiscoveryFailed(ARCIPError):
     """
     No page at all was found; the fallback paths make this a bug upstream. Raised

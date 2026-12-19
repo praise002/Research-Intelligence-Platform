@@ -140,12 +140,13 @@ could not run, or a report below the quality bar. The score itself is never show
 ### Requesting a run
 
 1. The competitor must belong to the user; otherwise the answer is "not found".
-2. A user has `ON_DEMAND_JOBS_PER_DAY` (10) runs in any day that starts with their first one. The
+2. A user has 5 runs on the free plan and 30 on paid (`FREE_RUNS_PER_DAY`, `PAID_RUNS_PER_DAY`) in
+   any day that starts with their first one. The
    count is kept in Redis and cannot be passed by requests sent together. If it cannot be checked,
    nothing is created.
 3. The job and its starting point are saved, the first message is queued, and the job number is
    returned. If the queue cannot be reached, the job is marked failed and the request fails. The run
-   still counts.
+   is not counted.
 
 A job is `pending`, then `running`, then `completed` or `failed`. A job started by a timer can also be
 `cancelled`, if its [schedule is paused](05-schedules-alerts.md#pausing) while it waits its turn.

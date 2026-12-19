@@ -49,19 +49,25 @@ async def test_database_refuses_to_change_a_row(
         await db_session.exec(text(statement.format(table=table)))
 
 
-async def test_database_allows_removing_identity(db_session, add_row, entries):
+async def test_database_allows_blanking_a_users_email(db_session, add_row, entries):
+    await add_row()
+
+    await db_session.exec(text("UPDATE audit_log SET actor_email = NULL"))
+
+    [row] = await entries()
+    assert (row.actor_email, row.action) == (None, "auth.login")
+
+
+async def test_database_keeps_an_admins_identity(db_session, add_row):
     await add_row(admin=True, ip="203.0.113.5", user_agent="browser")
 
-    await db_session.exec(
-        text(
-            "UPDATE admin_audit_log "
-            "SET actor_email = NULL, ip = NULL, user_agent = NULL"
+    with pytest.raises(DBAPIError, match="append-only"):
+        await db_session.exec(
+            text(
+                "UPDATE admin_audit_log "
+                "SET actor_email = NULL, ip = NULL, user_agent = NULL"
+            )
         )
-    )
-
-    [row] = await entries(admin=True)
-    assert (row.actor_email, row.ip, row.user_agent) == (None, None, None)
-    assert row.action == "auth.login"
 
 
 async def test_cleanup_removes_rows_older_than_two_years(

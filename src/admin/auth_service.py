@@ -67,11 +67,14 @@ class AdminAuthService:
             raise InvalidCredentials()
         if not admin.is_active:
             raise UserNotActive()
+        tokens = await sessions.open_session(
+            sessions.ADMIN, admin.id, admin.email, redis
+        )
         await self.repo.update(admin, {"last_login_at": datetime.now(UTC)}, session)
         await record_admin_action(session, admin.id, AdminAction.login, client, admin)
         await session.commit()
         log.info("admin.login.succeeded", admin_id=str(admin.id))
-        return await sessions.open_session(sessions.ADMIN, admin.id, admin.email, redis)
+        return tokens
 
     async def refresh(
         self, token_data: dict, session: AsyncSession, redis: RedisService
@@ -98,9 +101,10 @@ class AdminAuthService:
         )
         if current != token_data["jti"]:
             raise InvalidToken()
-        await record_admin_action(
-            session, uuid.UUID(claims["user_id"]), AdminAction.logout, client
-        )
+        admin = await self.get_admin(claims["user_id"], session)
+        if admin is None:
+            raise InvalidToken()
+        await record_admin_action(session, admin.id, AdminAction.logout, client, admin)
         await redis.end_session(_subject(claims["user_id"]), claims["sid"])
         await session.commit()
 

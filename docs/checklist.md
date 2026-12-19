@@ -519,3 +519,9 @@ service layer; API reference; security; third-party services; edge cases; known 
 - Spec 009 (2026-12-19): 009.1 audit tables, trigger and retention, 009.2 user actions, 009.3 admin
   actions and the two routes (D61, D62). Built together, so their tests were not seen failing first.
   Verified 2026-12-19 with 5 minor findings.
+- Spec 010 (2026-12-19): 010.1 disable, enable, sessions, 010.2 user list and detail, 010.3 password
+  reset, deletion and cancelling it, 010.4 costs. Built together, so their tests were not seen
+  failing first. A new migration. No real admin has used the routes (`Check yourself`).
+- Spec 011 (2026-12-19): 011.1 competitor cap, 011.2 runs per plan and refunds, 011.3 usage route,
+  011.4 admin plan and reset routes. Built together, so their tests were not seen failing first.
+  `ON_DEMAND_JOBS_PER_DAY` is replaced by the plan settings.

@@ -98,6 +98,9 @@ async def test_password_account_journey_is_recorded(
     ]
     assert {row.actor_email for row in entries} == {email}
     assert len({row.actor_id for row in entries}) == 1
+    assert {(row.target_type, row.target_id) for row in entries} == {
+        ("user", entries[0].actor_id)
+    }
     assert entries[-1].changed_fields == ["password_hash"]
 
     stored = " ".join(str(row.model_dump()) for row in entries)
@@ -131,3 +134,40 @@ async def test_google_sign_in_is_recorded_once_registered(
     await AuthService().sign_in_with_google(profile, db_session, redis)
 
     assert await actions(rows) == ["auth.registered", "auth.login", "auth.login"]
+
+
+async def test_google_claiming_an_unverified_account_records_registration(
+    client: AsyncClient, outbox, db_session, redis_client, rows
+):
+    from src.auth.redis import RedisService
+    from src.auth.service import AuthService
+
+    email = "gina@example.com"
+    await register(client, email=email)
+    profile = {"sub": "g-2", "email": email, "email_verified": True}
+
+    await AuthService().sign_in_with_google(
+        profile, db_session, RedisService(redis_client)
+    )
+
+    assert await actions(rows) == ["auth.registered", "auth.login"]
+
+
+async def test_sign_in_that_opens_no_session_is_not_recorded(
+    db_session, current_user, redis_client, rows, monkeypatch
+):
+    from src.auth import sessions
+    from src.auth.redis import RedisService
+    from src.auth.service import AuthService
+
+    async def down(*args):
+        raise ConnectionError("redis down")
+
+    monkeypatch.setattr(sessions, "open_session", down)
+
+    with pytest.raises(ConnectionError):
+        await AuthService().sign_in(
+            current_user, db_session, RedisService(redis_client)
+        )
+
+    assert await actions(rows) == []

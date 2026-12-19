@@ -19,18 +19,15 @@ depends_on: str | Sequence[str] | None = None
 
 TABLES = ("audit_log", "admin_audit_log")
 
-# The one update allowed removes identity from a row and changes nothing else.
+# The one update allowed removes the email from a user's row, for erasure.
 # A row may be deleted once it is 2 years old.
 GUARD = """
 CREATE FUNCTION audit_log_guard() RETURNS trigger LANGUAGE plpgsql AS $$
-DECLARE
-    identity text[] := ARRAY['actor_email', 'ip', 'user_agent'];
 BEGIN
     IF TG_OP = 'UPDATE' THEN
-        IF to_jsonb(NEW) - identity = to_jsonb(OLD) - identity
+        IF TG_TABLE_NAME = 'audit_log'
+           AND to_jsonb(NEW) - 'actor_email' = to_jsonb(OLD) - 'actor_email'
            AND to_jsonb(NEW) ->> 'actor_email' IS NULL
-           AND to_jsonb(NEW) ->> 'ip' IS NULL
-           AND to_jsonb(NEW) ->> 'user_agent' IS NULL
         THEN
             RETURN NEW;
         END IF;

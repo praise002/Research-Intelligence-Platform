@@ -141,6 +141,7 @@ The list does not include pages; view one competitor to see them.
 |---|---|---|
 | `not_found` | 404 | No such competitor, or it belongs to someone else |
 | `competitor_already_exists` | 409 | This user already has that name |
+| `competitor_limit_reached` | 409 | The plan's cap is reached: 3 free, 15 paid (spec 011) |
 | `unsafe_url` | 422 | The address is not a public website, or cannot be resolved |
 | `validation_error` | 422 | A field is missing, blank, null or malformed |
 

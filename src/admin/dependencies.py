@@ -8,6 +8,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from src.admin.auth_service import AdminAuthService
 from src.admin.models import AdminUser
 from src.admin.service import AdminService
+from src.admin.users_service import AdminUserService
 from src.auth.dependencies import TokenBearer, get_redis
 from src.auth.exceptions import AccessTokenRequired, RefreshTokenRequired
 from src.auth.redis import RedisService
@@ -31,6 +32,10 @@ admin_refresh_token = AdminRefreshTokenBearer()
 
 def get_admin_service() -> AdminService:
     return AdminService()
+
+
+def get_admin_user_service() -> AdminUserService:
+    return AdminUserService()
 
 
 def get_admin_auth_service() -> AdminAuthService:

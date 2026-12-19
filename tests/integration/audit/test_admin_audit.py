@@ -74,6 +74,9 @@ async def test_admin_sign_in_actions_are_recorded(client: AsyncClient, boss, ent
     ]
     assert (rows[0].actor_id, rows[0].actor_email, rows[0].ip) == (None, "script", None)
     assert {(row.actor_id, row.actor_email) for row in rows[1:]} == {(boss.id, EMAIL)}
+    assert {(row.target_type, row.target_id) for row in rows} == {
+        ("admin_user", boss.id)
+    }
     assert {row.user_agent for row in rows[1:]} == {AGENT["User-Agent"]}
     assert all(row.ip for row in rows[1:])
     stored = " ".join(str(row.model_dump()) for row in rows)
@@ -206,3 +209,19 @@ async def test_user_token_cannot_read_the_logs(
     response = await client.get(url, headers=bearer(token))
 
     assert response.status_code == 401
+
+
+async def test_sign_in_that_opens_no_session_is_not_recorded(
+    service, boss, db_session, redis, entries, monkeypatch
+):
+    from src.auth import sessions
+
+    async def down(*args):
+        raise ConnectionError("redis down")
+
+    monkeypatch.setattr(sessions, "open_session", down)
+
+    with pytest.raises(ConnectionError):
+        await service.login(EMAIL, PASSWORD, db_session, redis)
+
+    assert [row.action for row in await entries(admin=True)] == ["admin.created"]

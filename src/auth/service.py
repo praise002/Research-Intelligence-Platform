@@ -74,7 +74,10 @@ class AuthService:
     ) -> None:
         """Ends one session: its refresh token and its access tokens."""
         user_id = token_data["user"]["user_id"]
-        await record_user_action(session, uuid.UUID(user_id), UserAction.logout)
+        user = await self.get_user(user_id, session)
+        if user is None:
+            raise InvalidToken()
+        await record_user_action(session, user.id, UserAction.logout, user)
         await redis.end_session(
             sessions.subject(sessions.USER, user_id), token_data["user"]["sid"]
         )
@@ -86,6 +89,14 @@ class AuthService:
         await record_user_action(session, user.id, UserAction.sessions_revoked, user)
         await self.revoke_all_tokens(str(user.id), redis)
         await session.commit()
+
+    async def sign_in(
+        self, user: User, session: AsyncSession, redis: RedisService
+    ) -> dict[str, str]:
+        """A new session, recorded only once it exists."""
+        tokens = await self.create_token_pair(user, redis)
+        await self.record_login(user, session)
+        return tokens
 
     async def record_login(self, user: User, session: AsyncSession) -> None:
         await record_user_action(session, user.id, UserAction.login, user)
@@ -131,9 +142,9 @@ class AuthService:
         if not user.is_active:
             raise UserNotActive()
 
-        await self.record_login(user, session)
         tokens = await self.create_token_pair(user, redis)
         code = await redis.create_login_code(tokens)
+        await self.record_login(user, session)
         return GoogleSignInResult(user=user, code=code, is_new=is_new)
 
     async def _claim_unverified(
@@ -165,10 +176,18 @@ class AuthService:
         user = await self.repo.lock(user_id, session)
         if user is None:  # erased just now
             raise GoogleAuthenticationFailed()
+        if user.disabled_at:  # stays waiting to be erased (spec 010)
+            return user
         requested = user.deletion_requested_at
         if requested and datetime.now(UTC) < erase_after(requested):
             await self.repo.update(
-                user, {"is_active": True, "deletion_requested_at": None}, session
+                user,
+                {
+                    "is_active": True,
+                    "deletion_requested_at": None,
+                    "admin_reason": None,
+                },
+                session,
             )
             await record_user_action(
                 session, user.id, UserAction.account_restored, user

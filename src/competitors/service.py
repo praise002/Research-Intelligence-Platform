@@ -12,10 +12,12 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.audit.enums import UserAction
 from src.audit.recorder import record_user_action
+from src.auth.repository import AuthRepository
 from src.competitors.discovery import SiteDiscovery
 from src.competitors.enums import DiscoveryStatus, SourceType
 from src.competitors.exceptions import (
     CompetitorAlreadyExists,
+    CompetitorLimitReached,
     SourceDiscoveryFailed,
     UnsafeCompetitorUrl,
 )
@@ -31,6 +33,7 @@ from src.exceptions import NotFound, ServiceError
 from src.jobs.enums import JobTask
 from src.jobs.exceptions import JobStepFailed
 from src.jobs.queue import JobQueue
+from src.plans.pipes import limits_for
 from src.providers.safe_http import UnsafeUrlError
 
 log = get_logger(__name__)
@@ -42,10 +45,12 @@ class CompetitorService:
         competitor_repo: CompetitorRepository | None = None,
         source_repo: CompetitorSourceRepository | None = None,
         discovery: SiteDiscovery | None = None,
+        user_repo: AuthRepository | None = None,
     ) -> None:
         self.competitor_repo = competitor_repo or CompetitorRepository()
         self.source_repo = source_repo or CompetitorSourceRepository()
         self.discovery = discovery or SiteDiscovery()
+        self.user_repo = user_repo or AuthRepository()
 
     async def list_competitors(
         self, user_id: uuid.UUID, limit: int, offset: int, session: AsyncSession
@@ -78,6 +83,7 @@ class CompetitorService:
         await self._ensure_public_url(main_url)
         if await self.competitor_repo.get_by_name_and_user(user_id, name, session):
             raise CompetitorAlreadyExists()
+        await self._ensure_room(user_id, session)
 
         try:
             competitor = await self.competitor_repo.create(
@@ -228,6 +234,20 @@ class CompetitorService:
         )
         await self.competitor_repo.delete(competitor, session)
         await session.commit()
+
+    async def _ensure_room(self, user_id: uuid.UUID, session: AsyncSession) -> None:
+        """
+        The user's row stays locked until the competitor is committed, so two
+        requests cannot both take the last place (R-LIM-1).
+        """
+        user = await self.user_repo.lock(user_id, session)
+        if user is None:
+            raise NotFound("User not found")
+        allowed = limits_for(user.plan).competitors
+        if await self.competitor_repo.count_by_user(user_id, session) >= allowed:
+            raise CompetitorLimitReached(
+                f"Your plan allows {allowed} competitors. Delete one to add another"
+            )
 
     async def _ensure_public_url(self, url: str) -> None:
         try:

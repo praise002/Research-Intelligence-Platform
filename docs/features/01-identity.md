@@ -99,7 +99,9 @@ POST /login {email, password}                             -> {access, refresh}
 - Registering an unverified address again replaces its name and password, but only when a new code is
   sent, so a code always belongs to the password entered with it.
 - Verifying needs the code and the password, so a code cannot activate a password somebody else
-  chose for the address. Both mistakes answer `invalid_otp`; registering again sends a fresh code.
+  chose for the address. Both mistakes answer `invalid_otp`; registering again sends a fresh code,
+  within the send limits above. While a limit or lock applies, `register` still answers `201` but
+  sends nothing.
 - Answers do not show whether an address has an account, except on `register`.
 
 ### Forgotten and changed passwords

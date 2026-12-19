@@ -120,7 +120,7 @@ Last updated: 2026-12-19
 | G-56 | The production QStash schedule for `/jobs/schedule-dispatch` (every 5 minutes) is not created; it must match `SCHEDULE_GROUP_INTERVAL_MINUTES` | Nothing scheduled runs when hosted until then (007.7) |
 | G-57 | That schedule is 288 messages a day and the sweep 96, of QStash's free 1,000; a job takes 5 to 13 | Roughly 47 to 120 jobs a day on the free plan |
 | G-58 | A run starts up to 5 minutes after its time, and later groups later still | Not exact to the minute |
-| G-59 | Scheduled jobs have no per-user limit, and competitors are not limited | Cost grows with each competitor added |
+| G-59 | Scheduled jobs have no per-user limit of their own; the competitor cap bounds them (spec 011) | A daily schedule researches every competitor |
 | G-60 | A user with more than 10 competitors can never use run now (D38) | Research them one at a time |
 | G-61 | The 20-hour gap after a change can skip a day when the time is moved much earlier (D37) | A user may wait up to about two days once |
 | G-62 | `GET /schedule` does not show when the next run is due | The user cannot confirm a change took effect |
@@ -132,7 +132,7 @@ Last updated: 2026-12-19
 |---|---|---|
 | G-64 | No real scan has been made. Check: with an active schedule and a report, change a test page and run a scan. It spends API credits and sends email | `Check yourself` for 006.3 is open; false and missed alerts are unmeasured (study in 007.3) |
 | G-65 | Accepted 2026-11-29 (D42): scans use the Firecrawl backup, whose 10,000 credits are one-time; use stops at `FIRECRAWL_CREDIT_LIMIT` | Daily scans can use them up, leaving research without the backup |
-| G-66 | Each scan costs 3 search credits per competitor per day, plus a model call when anything changed; nothing limits competitors | Cost grows daily with each competitor |
+| G-66 | Each scan costs 3 search credits per competitor per day, plus a model call when anything changed. Capped per plan (spec 011) | Up to 45 credits a day for a paid account |
 | G-67 | Alerts are not checked against their source by a second model call | A wrong claim can be emailed; the email says to check the source |
 | G-68 | A first scan compares sources the report did not read with the report alone | It may alert on older news |
 | G-69 | A page with changing text, such as a date, counts as changed every day | A model call each time; repeats rely on the model and an exact-text check |
@@ -193,7 +193,7 @@ Detail and proposed fixes are in [the feature plans](plans/README.md).
 | G-83 | Closed 2026-12-19: `email_verified` is checked and `google_id` compared | Fixed |
 | G-84 | Reports do not see earlier reports (F-06) | "Trends over time" is not delivered |
 | G-85 | A failed job stores no reason (F-07) | Neither the user nor an admin can see why |
-| G-86 | A disabled user's waiting jobs are still released and pending emails sent (F-19) | Work and email continue after disabling |
+| G-86 | Closed 2026-12-19: disabling through the admin routes cancels waiting jobs and unsent emails (spec 010). Editing the database by hand still does not | Fixed |
 | G-87 | Competitor names are unique case-sensitively (F-14) | The same company can be added twice |
 
 ## Admin job logs (007.1)
@@ -258,7 +258,7 @@ Detail and proposed fixes are in [the feature plans](plans/README.md).
 | G-123 | The export is built in one request; a long history may exceed Vercel's 4.5 MB response limit | Split into a job before it does |
 | G-124 | Deletion needs only a valid access token | A stolen token can disable an account; signing in restores it within 30 days |
 | G-125 | No email confirms a deletion request, a restore or the erasure | A user may not notice a request they did not make |
-| G-126 | An admin who disables an account already awaiting erasure cannot stop its owner restoring it by signing in | Clear `deletion_requested_at` as well |
+| G-126 | Closed 2026-12-19: an account disabled by an admin is not restored by signing in (spec 010) | Fixed |
 | G-127 | During the 30 days, admins still see the account's jobs and listed reports | The data still exists |
 | G-128 | An email already being sent when deletion is requested still goes | At most one more message |
 
@@ -282,6 +282,19 @@ Detail and proposed fixes are in [the feature plans](plans/README.md).
 | G-137 | Failed sign-ins are not recorded | Guessing shows only in the application logs |
 | G-138 | User rows hold no IP address or browser; outside Vercel an admin row's IP may be a proxy's | Less to go on after a stolen account |
 | G-139 | The app connects as the tables' owner, which could drop the append-only trigger | The trigger stops mistakes, not someone holding the database password |
+| G-140 | Redis and the database cannot commit together: if saving fails just after a sign-out, the session ends with no row | A rare missing sign-out |
+
+## Admin user management (spec 010)
+
+| # | Gap or choice | Effect |
+|---|---|---|
+| G-141 | Costs per user come from kept jobs, by creation time | They can total less than the month, and old months empty out |
+| G-142 | An admin can cancel a deletion the user asked for, and no email tells the user | Rely on it only at the user's request; the audit log shows who did it |
+| G-143 | One `admin_reason` per account, the latest given; the log does not copy it | An earlier reason is lost |
+| G-144 | A competitor added or research started at the moment of a disable may still be queued | One job may run for a disabled account |
+| G-145 | No limit stops spending in money. One person can register several accounts | Watch the cost routes; disable abusers |
+| G-146 | An account over its cap keeps its competitors, so "run now" fails when they outnumber its daily runs | Delete some, or an admin sets the plan to paid |
+| G-147 | The plan limits are untested against real costs, and there is no billing | Revisit the numbers |
 
 ## Recorded elsewhere
 

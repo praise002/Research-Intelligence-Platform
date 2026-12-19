@@ -1,7 +1,7 @@
 # Operations
 
 **Last updated:** 2026-12-19
-**Specs:** [007 Operate](../specs/007-operate.md), [009 Audit logs](../specs/009-audit-logs.md)
+**Specs:** [007 Operate](../specs/007-operate.md), [009 Audit logs](../specs/009-audit-logs.md), [010 Admin users](../specs/010-admin-users.md)
 
 This document explains how ARCIP is run: what admins can see, how one piece of work is followed and
 costed, how report quality is measured, what happens to old data and to a user's own data, and where
@@ -242,6 +242,19 @@ Paths start with `/api/v1`. Routes need an access token, sent as `Authorization:
 | `GET /api/v1/admin/reports/review/{report_id}` | admin | One listed report with its text |
 | `GET /api/v1/admin/audit-log` | admin | What admins did, newest first. `actor_id`, `actor_email`, `action` (repeatable), `target_type`, `target_id`, `from`, `to`, `limit`, `offset` |
 | `GET /api/v1/admin/user-audit-log` | admin | What users did, with the same filters |
+| `GET /api/v1/admin/users` | admin | `search`, `status` (`active`, `disabled`, `pending_deletion`), `limit`, `offset` |
+| `GET /api/v1/admin/users/{id}` | admin | One account, what it holds and what its kept jobs cost |
+| `POST /api/v1/admin/users/{id}/disable` | admin | `reason`. Ends sessions and stops work; deletes nothing |
+| `POST /api/v1/admin/users/{id}/enable` | admin | Undoes a disable; the schedule stays paused |
+| `POST /api/v1/admin/users/{id}/revoke-sessions` | admin | Signs the user out everywhere |
+| `POST /api/v1/admin/users/{id}/password-reset` | admin | Emails the user a reset code |
+| `DELETE /api/v1/admin/users/{id}` | admin | `reason`. Starts the 30-day deletion |
+| `POST /api/v1/admin/users/{id}/cancel-deletion` | admin | Stops a waiting deletion |
+| `PUT /api/v1/admin/users/{id}/plan` | admin | `plan`: `free` or `paid` |
+| `POST /api/v1/admin/users/{id}/reset-runs` | admin | Sets today's research runs to zero |
+| `GET /api/v1/profile/usage` | user | Plan, competitors and runs used and allowed, reset time |
+| `GET /api/v1/admin/costs` | admin | Monthly totals |
+| `GET /api/v1/admin/costs/users` | admin | `month`. Cost per user from the jobs still kept |
 | `GET /api/v1/profile/export` | user | The export, as a download |
 | `DELETE /api/v1/profile` | user | 202 with `deletion_requested_at` and `erase_after` |
 
@@ -300,7 +313,7 @@ development Celery does the work without them.
 | A job is running when its owner deletes the account | Its result is not saved |
 | An email is being sent at that moment | It still goes |
 | Someone signs in more than 30 days after asking to delete | Refused until the cleanup erases the account; after that, a new, empty account is created |
-| An account disabled by an admin | It is never erased by the cleanup, and signing in does not enable it |
+| An account disabled by an admin | Signing in does not enable it. It is erased only if a deletion is also waiting |
 | The cleanup runs twice | The second run removes nothing more |
 
 ## Known gaps

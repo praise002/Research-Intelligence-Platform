@@ -11,6 +11,13 @@ class AdminNotFound(ARCIPError):
     error_code = "not_found"
 
 
+class UserStateConflict(ARCIPError):
+    """The user's account is not in a state this action applies to."""
+
+    message = "The account is not in a state that allows this"
+    error_code = "user_state_conflict"
+
+
 class LastActiveSuperuser(ARCIPError):
     message = "This is the last active superuser. Use --force to deactivate it anyway"
     error_code = "last_active_superuser"

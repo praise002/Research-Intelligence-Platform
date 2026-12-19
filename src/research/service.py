@@ -4,6 +4,7 @@ competitor. Jobs are run step by step by runner.py.
 """
 
 import uuid
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -14,11 +15,13 @@ from src.agent.graph import run_research
 from src.agent.state import ResearchState
 from src.audit.enums import UserAction
 from src.audit.recorder import record_user_action
+from src.auth.models import User
+from src.auth.repository import AuthRepository
 from src.competitors.models import Competitor
 from src.competitors.repository import CompetitorRepository
-from src.config import settings
 from src.exceptions import NotFound, RateLimitExceeded, ServiceError
 from src.jobs.queue import JobQueue
+from src.plans.pipes import limits_for
 from src.providers.redis_client import RedisClient
 from src.providers.usage import Usage, measure_usage
 from src.research.creation import add_job
@@ -43,10 +46,12 @@ class ResearchService:
         competitor_repo: CompetitorRepository | None = None,
         job_repo: JobRepository | None = None,
         checkpoint_repo: JobCheckpointRepository | None = None,
+        user_repo: AuthRepository | None = None,
     ) -> None:
         self.competitor_repo = competitor_repo or CompetitorRepository()
         self.job_repo = job_repo or JobRepository()
         self.checkpoint_repo = checkpoint_repo or JobCheckpointRepository()
+        self.user_repo = user_repo or AuthRepository()
 
     async def trigger(
         self,
@@ -65,11 +70,14 @@ class ResearchService:
         if not competitor or competitor.user_id != user_id:
             raise NotFound("Competitor not found")
 
+        limit = await self._daily_limit(user_id, session)
         used = await redis.increment(daily_limit_key(user_id), ttl=DAY_SECONDS)
-        if used > settings.ON_DEMAND_JOBS_PER_DAY:
+        if used > limit:
+            # A refused request is not counted, so a plan change counts true runs.
+            await self._give_back(user_id, 1, redis)
             raise RateLimitExceeded("You have used all your research runs for today")
 
-        [job] = await self._start([competitor], queue, session, user_id, competitor)
+        [job] = await self._start([competitor], redis, queue, session, competitor)
         return job
 
     async def run_all(
@@ -88,24 +96,40 @@ class ResearchService:
         if not competitors:
             return [], 0
         count = len(competitors)
+        limit = await self._daily_limit(user_id, session)
         used = await redis.increment(
             daily_limit_key(user_id), DAY_SECONDS, amount=count
         )
-        if used > settings.ON_DEMAND_JOBS_PER_DAY:
-            await redis.increment(daily_limit_key(user_id), DAY_SECONDS, amount=-count)
+        if used > limit:
+            await self._give_back(user_id, count, redis)
             raise RateLimitExceeded(
                 f"Running all {count} competitors needs more research runs than "
                 "you have left today"
             )
-        return await self._start(competitors, queue, session, user_id), count
+        user = await self.user_repo.get_by_id(user_id, session)
+        return await self._start(competitors, redis, queue, session, user), count
+
+    async def _daily_limit(self, user_id: uuid.UUID, session: AsyncSession) -> int:
+        """By the plan the user has now (R-LIM-3)."""
+        user = await self.user_repo.get_by_id(user_id, session)
+        if user is None:
+            raise NotFound("User not found")
+        return limits_for(user.plan).runs_per_day
+
+    async def _give_back(
+        self, user_id: uuid.UUID, runs: int, redis: RedisClient
+    ) -> None:
+        # A failure is already logged, and must not hide what led here.
+        with suppress(ServiceError):
+            await redis.increment(daily_limit_key(user_id), DAY_SECONDS, amount=-runs)
 
     async def _start(
         self,
         competitors: list[Competitor],
+        redis: RedisClient,
         queue: JobQueue,
         session: AsyncSession,
-        user_id: uuid.UUID,
-        target: Competitor | None = None,
+        target: Competitor | User,
     ) -> list[Job]:
         """
         Save a job for each competitor, then queue them. The ones that cannot be
@@ -122,6 +146,10 @@ class ResearchService:
             )
             for competitor in competitors
         ]
+        # One row a request, committed with the jobs it creates.
+        await record_user_action(
+            session, competitors[0].user_id, UserAction.research_requested, target
+        )
         await session.commit()
 
         queued: list[Job] = []
@@ -130,14 +158,14 @@ class ResearchService:
                 await publish_step(queue, job.id, 0)
             except ServiceError:
                 await self._fail_unqueued(added[len(queued) :], session)
+                # Not counted: they will never run (R-LIM-4).
+                await self._give_back(
+                    competitors[0].user_id, len(added) - len(queued), redis
+                )
                 if not queued:
                     raise
                 break
             await self.checkpoint_repo.mark_published(job.id, 0, session)
-            if not queued:  # one row a request, once any of it is under way
-                await record_user_action(
-                    session, user_id, UserAction.research_requested, target
-                )
             await session.commit()
             queued.append(job)
         return queued

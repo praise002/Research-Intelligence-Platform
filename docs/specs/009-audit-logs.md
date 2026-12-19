@@ -23,7 +23,7 @@ Two tables, as SupportIQ has.
 | `actor_id` | the user; not a foreign key | the admin; not a foreign key |
 | `actor_email` | copied when written | copied when written |
 | `action` | code | code |
-| `target_type`, `target_id` | the row acted on | the row acted on |
+| `target_type`, `target_id` | the row acted on; the account for sign-ins, sign-outs and run now | the row acted on |
 | `changed_fields` | column names only, never values | column names only |
 | `ip`, `user_agent` | | from the request; empty for the script |
 | `created_at` | set by the database | set by the database |
@@ -56,7 +56,7 @@ admins cannot yet change another account.
 
 | ID | Requirement |
 |---|---|
-| R-AUD-1 | Each action writes one row in the same transaction. If the action rolls back, or changes nothing, no row is written |
+| R-AUD-1 | Each action writes one row in the same transaction. If the action rolls back, or changes nothing, no row is written. A research request is recorded with the jobs it creates, even if queueing them then fails; a sign-out's row is committed just after Redis ends the session |
 | R-AUD-2 | No row holds a password, hash, token, code, or any report, comment or page text. There is no free-text column |
 | R-AUD-3 | `changed_fields` is refused unless each name is a column of the target's table |
 | R-AUD-4 | Append-only: a database trigger refuses updates, and refuses deleting a row younger than 2 years |
@@ -77,8 +77,8 @@ admins cannot yet change another account.
 ## Erased accounts
 
 When an account is erased (spec 007, AC-OPS-6), its rows keep what happened and when, but the email
-(and any IP and user agent) is blanked in the same transaction. This is the only update the trigger
-allows. The logs are not part of the user's data export.
+is blanked in the same transaction. This is the only update the trigger allows, and only on
+`audit_log`. The logs are not part of the user's data export.
 
 ## Slices
 

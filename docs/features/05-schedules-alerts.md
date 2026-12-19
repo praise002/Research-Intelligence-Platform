@@ -119,10 +119,10 @@ cancelled scan is due again straight away.
 ### Run now
 
 Run now creates an `on_demand` job for every competitor and queues them at once, whether the schedule
-is active or paused. Each job uses one of the `ON_DEMAND_JOBS_PER_DAY` (10) runs. With too few left,
-nothing starts and no run is used. So a user with more than 10 competitors cannot use it.
+is active or paused. Each job uses one of the plan's daily runs (5 free, 30 paid). With too few left,
+nothing starts and no run is used. So an account with more competitors than daily runs cannot use it.
 
-If the queue fails partway, the jobs not queued are marked `failed` and still count. Scheduled jobs
+If the queue fails partway, the jobs not queued are marked `failed` and are not counted. Scheduled jobs
 and scans use no daily runs.
 
 ### Alert scans

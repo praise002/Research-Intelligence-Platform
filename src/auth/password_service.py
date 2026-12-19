@@ -100,6 +100,12 @@ class PasswordService:
             return None
         return await self._new_code(RESET, user, redis)
 
+    async def reset_code_for(
+        self, user: User, redis: RedisService
+    ) -> EmailedCode | None:
+        """For an admin to send (spec 010). None within the send limit."""
+        return await self._new_code(RESET, user, redis)
+
     async def _new_code(
         self, purpose: str, user: User, redis: RedisService
     ) -> EmailedCode | None:
@@ -121,12 +127,19 @@ class PasswordService:
         # Checked before the code, so strangers' guesses cannot lock it.
         if user is None or user.is_email_verified or not right_password:
             raise InvalidCode()
+        if user.disabled_at:
+            raise UserNotActive()
         if not await redis.consume_code(VERIFY, data.email, data.otp):
             raise InvalidCode()
         await self.repo.update(user, {"is_email_verified": True}, session)
         await record_user_action(session, user.id, UserAction.registered, user)
-        await self.auth.record_login(user, session)
-        return user, await self.auth.create_token_pair(user, redis)
+        await session.commit()
+        # An admin may have asked for deletion before the address was verified.
+        if user.deletion_requested_at:
+            user = await self.auth.cancel_deletion(user.id, session)
+        if not user.is_active:
+            raise UserNotActive()
+        return user, await self.auth.sign_in(user, session, redis)
 
     async def login(
         self, email: str, password: str, session: AsyncSession, redis: RedisService
@@ -141,8 +154,7 @@ class PasswordService:
             user = await self.auth.cancel_deletion(user.id, session)
         if not user.is_active:
             raise UserNotActive()
-        await self.auth.record_login(user, session)
-        return await self.auth.create_token_pair(user, redis)
+        return await self.auth.sign_in(user, session, redis)
 
     async def verify_reset_code(
         self, email: str, code: int, session: AsyncSession, redis: RedisService

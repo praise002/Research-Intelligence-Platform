@@ -46,6 +46,13 @@ class User(SQLModel, table=True):
         sa_type=DateTime(timezone=True),  # type: ignore[call-overload]
     )
 
+    # Set by an admin (spec 010). The reason is theirs, not the user's data.
+    disabled_at: datetime | None = Field(
+        default=None,
+        sa_type=DateTime(timezone=True),  # type: ignore[call-overload]
+    )
+    admin_reason: str | None = Field(default=None, max_length=500)
+
     # one-to-many — cascade lives here, on the "one" side
     competitors: list["Competitor"] | None = Relationship(
         back_populates="user",

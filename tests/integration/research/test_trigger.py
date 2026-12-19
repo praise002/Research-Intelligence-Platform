@@ -88,7 +88,7 @@ async def test_trigger_competitor_not_owned_returns_404_and_costs_nothing(
 async def test_trigger_after_daily_limit_returns_429(
     auth_client: AsyncClient, competitor, redis_client, current_user
 ):
-    for _ in range(settings.ON_DEMAND_JOBS_PER_DAY):
+    for _ in range(settings.FREE_RUNS_PER_DAY):
         assert (await trigger(auth_client, competitor.id)).status_code == 202
 
     response = await trigger(auth_client, competitor.id)
@@ -99,7 +99,7 @@ async def test_trigger_after_daily_limit_returns_429(
         "message": "You have used all your research runs for today",
         "err_code": "rate_limit_exceeded",
     }
-    assert await job_total(auth_client) == settings.ON_DEMAND_JOBS_PER_DAY
+    assert await job_total(auth_client) == settings.FREE_RUNS_PER_DAY
     ttl = await redis_client.ttl(f"rate_limit:research:{current_user.id}")
     assert 0 < ttl <= 86_400
 
@@ -108,7 +108,7 @@ async def test_trigger_concurrent_calls_stop_at_daily_limit(
     committing_client: AsyncClient, committing_user, committing_session
 ):
     competitor = await make_competitor(committing_session, committing_user.id)
-    limit = settings.ON_DEMAND_JOBS_PER_DAY
+    limit = settings.FREE_RUNS_PER_DAY
 
     responses = await asyncio.gather(
         *(trigger(committing_client, competitor.id) for _ in range(limit + 5))

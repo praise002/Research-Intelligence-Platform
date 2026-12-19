@@ -6,3 +6,9 @@ class ReviewReason(StrEnum):
 
     low_score = "low_score"
     low_rating = "low_rating"
+
+
+class UserStatus(StrEnum):
+    active = "active"
+    disabled = "disabled"  # by an admin
+    pending_deletion = "pending_deletion"

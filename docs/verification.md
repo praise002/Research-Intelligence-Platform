@@ -1,50 +1,76 @@
 # Verification Report
 
-**Scope:** uncommitted changes: spec 009 audit logs (009.1 to 009.3) and their docs
+**Scope:** uncommitted changes: the five spec 009 minor-finding fixes, spec 010 (admin users and
+costs), spec 011 (plan limits), their migrations, tests and docs
 **Date:** 2026-12-19
 **Blockers:** 0
 **Major:** 0
-**Minor:** 5
+**Minor:** 7
 **Verdict:** PASS
-**Not verified:** dependency audit (`pip-audit` is not installed); the migration on the dev or a hosted database (tried on throwaway ones only); the cleanup on a real schedule
+**Not verified:** dependency audit (`pip-audit` not installed); real email, Google sign-in and search
+or model calls; the Google callback for a disabled user over HTTP (covered at service level only);
+`scripts/smoke.py` does not call the new routes (they were called by a separate script). Tests for
+specs 010 and 011 were written with the code and not seen failing first.
 
 ## Findings
+
 | # | Severity | Location | Finding | Why it matters | Remediation |
 |---|---|---|---|---|---|
-| 1 | minor | `src/auth/service.py` `logout`, `src/admin/auth_service.py` `logout`, `src/research/service.py` `run_all` | Sign-out and run-now rows have no target | AC-AUD-1 asks for actor and target; filtering by target misses these | Name the account as target, or say so in the spec |
-| 2 | minor | `tests/integration/auth/test_audit.py` | No test for `auth.registered` when Google claims an unverified account | The path could stop recording unnoticed | Add a test |
-| 3 | minor | migration `b5c8d2e1f4a6` | The identity-blanking update is allowed on `admin_audit_log` too, where nothing needs it | Someone with database access can blank an admin's IP | Limit the exception to `audit_log` |
-| 4 | minor | `src/research/service.py` `_start`; sign-out methods | The row is committed after the job is queued, or after Redis ends the session | If that commit fails the action happens without a row (R-AUD-1) | Accept and record, or write the row first |
-| 5 | minor | `src/auth/service.py` `record_login`, `src/admin/auth_service.py` `login` | The login row is committed before the session is created | If Redis fails, a failed sign-in has a row (AC-AUD-2) | Commit after the session is opened |
+| 1 | minor | `src/research/service.py` `_start` | No test for a partial queue failure in "run now" (R-LIM-4); only the single-run refund is tested | A wrong refund count would go unnoticed | Add a test where the second publish fails |
+| 2 | minor | `tests/integration/admin/test_users.py` | AC-ADM-4's "their schedule is paused" is asserted after disable, not after enable | The criterion is only partly proven | Assert the schedule in the enable test |
+| 3 | minor | `src/auth/password_service.py` `forgot`, `reset` | A disabled user can still ask for a code and change their password. No session is given | A disabled account is still writable | Skip disabled accounts, as the admin reset does |
+| 4 | minor | `src/auth/service.py` `sign_in_with_google` | For a disabled, unverified account, Google sign-in links Google and removes the password before refusing | The account changes although access is refused | Refuse disabled accounts before claiming |
+| 5 | minor | `src/auth` sign-in paths | A sign-in running at the same moment as a disable can leave a session. It is refused while disabled, but would work again after enable | Narrow window | Revoke sessions on enable too |
+| 6 | minor | `src/admin/users_service.py` `cancel_deletion` | An account disabled by hand (no `disabled_at`) that is also waiting to be erased becomes active when the deletion is cancelled | Only for database-edited accounts | Set `disabled_at` when editing by hand |
+| 7 | minor | `migrations/versions/2026-12-19_b5c8d2e1f4a6_add_audit_logs.py` | Edited after its commit (not pushed) | Breaks the append-only rule; a database that ran the committed version keeps the old trigger. The dev database ran the edited one | None needed unless another database ran `e2e3d5d` |
 
-Known, not counted: G-136 to G-139 in `KNOWN_GAPS.md`. The minor findings of the spec 008 report are
-unchanged by this work.
+Known and listed in `docs/KNOWN_GAPS.md`, not counted: G-141 to G-147.
+
+Seen once: the first admin login on the throwaway stack exceeded a 5-second client timeout while the
+test suite was running on the same machine. Later logins took 0.55 to 1.16 seconds, including the
+first after a restart.
+
+## Security pass
+
+- A01: every new admin route requires a superuser; a user token gets 401. `PATCH /profile` cannot set
+  `plan`. Usage is read only for the signed-in user.
+- A03: user search uses escaped, parameterised `LIKE`; null bytes are refused.
+- A04: the competitor cap holds under concurrent requests (row lock); run counts are atomic.
+- A07: disabled accounts are refused by password, Google, refresh and email verification.
+- A09: reasons, codes and passwords are not logged; audit rows do not copy the reason.
+- No secrets found in changed or untracked files.
 
 ## Requirement map
+
 | ID | Requirement | Test that proves it | Status |
 |---|---|---|---|
-| R-AUD-1 | Same transaction, one row | `test_rolled_back_action_leaves_no_row`, the action tests | verified, see finding 4 |
-| R-AUD-2 | No secrets or free text | `test_password_account_journey_is_recorded`, `test_admin_sign_in_actions_are_recorded`, `test_rating_is_recorded_without_its_comment` | verified |
-| R-AUD-3 | Only column names | `test_only_column_names_are_accepted` | verified |
-| R-AUD-4 / AC-AUD-4 | Append-only | `test_database_refuses_to_change_a_row` | verified |
-| R-AUD-5 / AC-AUD-5 | 2-year cleanup | `test_cleanup_removes_rows_older_than_two_years` | verified |
-| R-AUD-6 / AC-AUD-6 | Routes and filters | `test_logs_are_listed_newest_first_and_paged`, `test_filters_narrow_the_log`, `test_unknown_filter_is_422`, `test_user_token_cannot_read_the_logs` | verified |
-| AC-AUD-1 | Each action has its row | `audit/test_user_actions.py`, `audit/test_admin_audit.py`, `auth/test_audit.py` | verified, see findings 1 and 2 |
-| AC-AUD-2 | Failed or no-op writes none | `test_refused_requests_are_not_recorded`, `test_refused_sign_ins_are_not_recorded`, `test_research_that_cannot_be_queued_is_not_recorded`, `test_refused_deactivation_is_not_recorded` | verified, see finding 5 |
-| AC-AUD-3 | No password, code or token stored | the two journey tests | verified |
-| Erasure | Email blanked | `test_erasing_an_account_blanks_its_email` | verified |
+| AC-ADM-1 | Search and status filters | `test_list_searches_and_filters`, `test_an_account_disabled_by_hand_can_be_enabled` | Verified |
+| AC-ADM-2 | Disable stops access and work | `test_disable_stops_access_and_work`, `test_google_sign_in_of_a_disabled_user_is_refused` | Verified |
+| AC-ADM-3 | Disabled and waiting: not restored, erased on time | `test_disabled_and_waiting_is_not_restored_and_is_erased_on_time` | Verified |
+| AC-ADM-4 | Enable allows sign-in; schedule paused | `test_enable_lets_the_user_sign_in_again` | Partly (finding 2) |
+| AC-ADM-5 | Admin deletion restored or erased | `test_admin_deletion_is_restored_by_signing_in`, `..._is_erased_after_the_grace_period` | Verified |
+| AC-ADM-6 | One audit row per change, none when refused | `test_repeats_are_refused_and_write_no_row`, revoke and reset tests | Verified |
+| AC-ADM-7 | User token gets 401 | `test_a_user_token_is_refused` | Verified |
+| AC-ADM-8 | Cost totals match | `test_costs_match_the_stored_usage` | Verified |
+| AC-ADM-9 | Cancelled deletion is not erased | `test_cancelled_deletion_is_not_erased`, `test_cancelling_leaves_a_disabled_account_disabled` | Verified |
+| AC-LIM-1 | Free cap of 3, more when paid | `test_free_cap_on_competitors_and_more_when_paid` | Verified |
+| AC-LIM-2 | Concurrent additions add one | `test_concurrent_additions_take_one_last_place` | Verified |
+| AC-LIM-3 | Over-cap account keeps competitors | `test_an_account_over_its_cap_keeps_its_competitors` | Verified |
+| AC-LIM-4 | 6th free run 429, paid accepted | `test_daily_runs_follow_the_plan` | Verified |
+| AC-LIM-5 | Unqueued run not counted | `test_a_run_that_cannot_be_queued_is_not_counted` | Verified (finding 1) |
+| AC-LIM-6 | Usage matches | `test_usage_matches_what_was_used`, `test_usage_fails_when_the_count_cannot_be_read` | Verified |
+| AC-LIM-7 | Reset allows a run | `test_an_admin_reset_lets_the_user_run_again` | Verified |
+| 009 fixes | Targets on sign-in rows; no login row without a session; Google claim recorded; admin rows unblankable; research recorded with its job | `tests/integration/audit`, `tests/integration/auth/test_audit.py` | Verified |
 
 ## Commands run
-```
-venv/bin/pytest -q        1040 passed, 1 warning in 223.56s (0:03:43)
-bash scripts/lint.sh      All checks passed!  290 files already formatted
-venv/bin/ruff check src tests   All checks passed!
-alembic upgrade, downgrade -1, upgrade, check (throwaway Postgres)   No new upgrade operations detected.
-scripts/smoke.py (throwaway API, worker, Postgres, Redis)   0 failure(s)
-```
 
-HTTP checks on the same throwaway stack: user and admin actions wrote their rows; filters narrowed
-and bad ones answered 422; a user token got 401; update, delete and truncate were refused; erasure
-left 15 rows with no email; the cleanup removed a 25-month-old row and kept a 23-month-old one; no
-password, code or comment in either table; no traceback or password in the API log. A search of
-changed files for secrets found nothing.
+- `venv/bin/pytest -q`: `1106 passed, 1 warning in 325.25s`
+- `venv/bin/ruff check src tests`: `All checks passed!`
+- Throwaway Postgres: `alembic upgrade head`, `downgrade a4b7c1d9e2f3`, `upgrade head`, `check`:
+  `No new upgrade operations detected.`
+- Throwaway stack (API, worker, Postgres, Redis, dummy keys): 34 HTTP checks of the new routes,
+  `failures: 0`; `scripts/smoke.py`: `0 failure(s)`; no tracebacks and no passwords in the logs;
+  containers removed.
+
+**Process deviations this run:** the HTTP checks and smoke test used a throwaway stack, not the dev
+containers. The new tests were read as written earlier in the same session.

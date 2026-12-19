@@ -59,7 +59,7 @@ async def test_refused_requests_are_not_recorded(auth_client: AsyncClient, entri
 
 
 async def test_research_requests_are_recorded_once_each(
-    auth_client: AsyncClient, job_queue, entries
+    auth_client: AsyncClient, current_user, job_queue, entries
 ):
     competitor_id = await add_competitor(auth_client)
     await add_competitor(auth_client, "Raenest")
@@ -72,11 +72,11 @@ async def test_research_requests_are_recorded_once_each(
     assert (one.status_code, every.status_code) == (202, 202)
     assert told(await entries())[2:] == [
         ("research.requested", "competitor", competitor_id, []),
-        ("research.requested", None, "None", []),
+        ("research.requested", "user", str(current_user.id), []),
     ]
 
 
-async def test_research_that_cannot_be_queued_is_not_recorded(
+async def test_research_that_cannot_be_queued_is_recorded_with_its_job(
     auth_client: AsyncClient, job_queue, entries
 ):
     from src.exceptions import ServiceError
@@ -88,8 +88,11 @@ async def test_research_that_cannot_be_queued_is_not_recorded(
         "/api/v1/research/trigger", json={"competitor_id": competitor_id}
     )
 
-    assert response.status_code == 500
-    assert [row.action for row in await entries()] == ["competitor.created"]
+    assert response.status_code == 500  # the job is kept, marked failed
+    assert [row.action for row in await entries()] == [
+        "competitor.created",
+        "research.requested",
+    ]
 
 
 async def test_profile_and_schedule_changes_name_only_the_fields(

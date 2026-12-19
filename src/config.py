@@ -200,7 +200,11 @@ class Settings(BaseSettings):
     DELIVERY_SWEEP_AFTER_SECONDS: int = 900  # longer than the normal retries take
 
     # ── Rate limits
-    ON_DEMAND_JOBS_PER_DAY: int = 10
+    # Per plan (spec 011): competitors kept, and research runs a user starts a day.
+    FREE_COMPETITORS: int = Field(default=3, ge=0)
+    PAID_COMPETITORS: int = Field(default=15, ge=0)
+    FREE_RUNS_PER_DAY: int = Field(default=5, ge=0)
+    PAID_RUNS_PER_DAY: int = Field(default=30, ge=0)
     AUTH_RATE_LIMIT_PER_MINUTE: int = 20  # per client address and route group
 
     # ── Scheduling
