@@ -14,30 +14,38 @@ class CompetitorRepository(BaseRepository[Competitor]):
     def __init__(self) -> None:
         super().__init__(Competitor)
 
-    async def get_by_id(
-        self, id: uuid.UUID, session: AsyncSession
-    ) -> Competitor | None:
+    async def get_by_id(self, id: int, session: AsyncSession) -> Competitor | None:
         """Loads sources too: lazy loading fails under async."""
+        return await self._one(Competitor.id == id, session)
+
+    async def get_by_uuid(
+        self, public_id: uuid.UUID, session: AsyncSession
+    ) -> Competitor | None:
+        return await self._one(Competitor.uuid == public_id, session)
+
+    async def _one(self, condition, session: AsyncSession) -> Competitor | None:
         result = await session.exec(
             select(Competitor)
-            .where(Competitor.id == id)
+            .where(condition)
             .options(selectinload(Competitor.competitor_sources))  # type: ignore[arg-type]
             .execution_options(populate_existing=True)
         )
         return result.first()
 
-    async def lock(self, id: uuid.UUID, session: AsyncSession) -> Competitor | None:
+    async def lock(
+        self, public_id: uuid.UUID, session: AsyncSession
+    ) -> Competitor | None:
         """Held until the transaction ends, so two deliveries take turns."""
         result = await session.exec(
             select(Competitor)
-            .where(Competitor.id == id)
+            .where(Competitor.uuid == public_id)
             .with_for_update()
             .execution_options(populate_existing=True)
         )
         return result.first()
 
     async def list_by_user(
-        self, user_id: uuid.UUID, limit: int, offset: int, session: AsyncSession
+        self, user_id: int, limit: int, offset: int, session: AsyncSession
     ) -> list[Competitor]:
         result = await session.exec(
             select(Competitor)
@@ -49,7 +57,7 @@ class CompetitorRepository(BaseRepository[Competitor]):
         return list(result.all())
 
     async def list_all_with_sources(
-        self, user_id: uuid.UUID, session: AsyncSession
+        self, user_id: int, session: AsyncSession
     ) -> list[Competitor]:
         """Every competitor of a user, as research needs them."""
         result = await session.exec(
@@ -61,7 +69,7 @@ class CompetitorRepository(BaseRepository[Competitor]):
         )
         return list(result.all())
 
-    async def count_by_user(self, user_id: uuid.UUID, session: AsyncSession) -> int:
+    async def count_by_user(self, user_id: int, session: AsyncSession) -> int:
         result = await session.exec(
             select(func.count())
             .select_from(Competitor)
@@ -70,7 +78,7 @@ class CompetitorRepository(BaseRepository[Competitor]):
         return result.one()
 
     async def get_by_name_and_user(
-        self, user_id: uuid.UUID, name: str, session: AsyncSession
+        self, user_id: int, name: str, session: AsyncSession
     ) -> Competitor | None:
         result = await session.exec(
             select(Competitor).where(

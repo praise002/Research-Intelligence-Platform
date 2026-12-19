@@ -29,7 +29,8 @@ def _matching(filters: JobFilterParams) -> list:
     if filters.job_type:
         conditions.append(col(Job.job_type) == filters.job_type)
     if filters.competitor_id:
-        conditions.append(col(Job.competitor_id) == filters.competitor_id)
+        wanted = select(Competitor.id).where(Competitor.uuid == filters.competitor_id)
+        conditions.append(col(Job.competitor_id) == wanted.scalar_subquery())
     if filters.date_from:
         conditions.append(col(Job.created_at) >= filters.date_from)
     if filters.date_to:
@@ -44,7 +45,7 @@ class JobRepository(BaseRepository[Job]):
         super().__init__(Job)
 
     async def list_by_user(
-        self, user_id: uuid.UUID, limit: int, offset: int, session: AsyncSession
+        self, user_id: int, limit: int, offset: int, session: AsyncSession
     ) -> list[Job]:
         result = await session.exec(
             select(Job)
@@ -55,7 +56,7 @@ class JobRepository(BaseRepository[Job]):
         )
         return list(result.all())
 
-    async def count_by_user(self, user_id: uuid.UUID, session: AsyncSession) -> int:
+    async def count_by_user(self, user_id: int, session: AsyncSession) -> int:
         result = await session.exec(
             select(func.count()).select_from(Job).where(Job.user_id == user_id)
         )
@@ -81,9 +82,11 @@ class JobRepository(BaseRepository[Job]):
         )
         return result.one()
 
-    async def add_usage(
-        self, job_id: uuid.UUID, usage: Usage, session: AsyncSession
-    ) -> None:
+    async def pk_of(self, public_id: uuid.UUID, session: AsyncSession) -> int | None:
+        result = await session.exec(select(Job.id).where(Job.uuid == public_id))
+        return result.first()
+
+    async def add_usage(self, job_id: int, usage: Usage, session: AsyncSession) -> None:
         """Adds to the job's totals. A deleted job is left alone."""
         await session.exec(
             update(Job)
@@ -98,9 +101,9 @@ class JobRepository(BaseRepository[Job]):
 
     async def list_due_for_scan(
         self, since: datetime, limit: int, session: AsyncSession
-    ) -> list[uuid.UUID]:
+    ) -> list[tuple[int, uuid.UUID]]:
         """
-        Competitors to scan for changes (D40): their owner is enabled and has an
+        (id, uuid) of competitors to scan for changes (D40): their owner is enabled and has an
         active schedule, they have a report, and no scan was started after
         `since` and left to run. Their schedules are held until the transaction
         ends, and one being changed is passed over, so that a pause cannot miss a
@@ -114,7 +117,7 @@ class JobRepository(BaseRepository[Job]):
             col(Job.status) != JobStatus.cancelled,
         )
         result = await session.exec(
-            select(Competitor.id)
+            select(Competitor.id, Competitor.uuid)
             .join(User, col(User.id) == col(Competitor.user_id))
             .join(Schedule, col(Schedule.user_id) == col(Competitor.user_id))
             .where(
@@ -135,9 +138,7 @@ class JobCheckpointRepository:
         session.add(checkpoint)
         await session.flush()
 
-    async def lock(
-        self, job_id: uuid.UUID, session: AsyncSession
-    ) -> JobCheckpoint | None:
+    async def lock(self, job_id: int, session: AsyncSession) -> JobCheckpoint | None:
         """Held until the transaction ends, so two deliveries take turns."""
         result = await session.exec(
             select(JobCheckpoint)
@@ -163,10 +164,11 @@ class JobCheckpointRepository:
 
     async def list_releasable(
         self, now: datetime, limit: int, session: AsyncSession
-    ) -> list[uuid.UUID]:
-        """Scheduled jobs whose time has come and whose first message is unsent."""
+    ) -> list[tuple[int, uuid.UUID]]:
+        """(id, uuid) of scheduled jobs whose time has come and whose first message is unsent."""
         result = await session.exec(
-            select(JobCheckpoint.job_id)
+            select(JobCheckpoint.job_id, Job.uuid)
+            .join(Job, col(Job.id) == col(JobCheckpoint.job_id))
             .where(
                 col(JobCheckpoint.published).is_(False),
                 JobCheckpoint.sequence == 0,
@@ -178,7 +180,7 @@ class JobCheckpointRepository:
         return list(result.all())
 
     async def lock_waiting(
-        self, user_id: uuid.UUID, session: AsyncSession
+        self, user_id: int, session: AsyncSession
     ) -> list[JobCheckpoint]:
         """
         A user's timer-started jobs whose first message is unsent, locked until
@@ -198,7 +200,7 @@ class JobCheckpointRepository:
         return list(result.all())
 
     async def mark_published(
-        self, job_id: uuid.UUID, sequence: int, session: AsyncSession
+        self, job_id: int, sequence: int, session: AsyncSession
     ) -> None:
         await session.exec(
             update(JobCheckpoint)

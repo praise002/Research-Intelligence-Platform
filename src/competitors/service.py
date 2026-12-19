@@ -53,24 +53,24 @@ class CompetitorService:
         self.user_repo = user_repo or AuthRepository()
 
     async def list_competitors(
-        self, user_id: uuid.UUID, limit: int, offset: int, session: AsyncSession
+        self, user_id: int, limit: int, offset: int, session: AsyncSession
     ) -> tuple[list[Competitor], int]:
         items = await self.competitor_repo.list_by_user(user_id, limit, offset, session)
         total = await self.competitor_repo.count_by_user(user_id, session)
         return items, total
 
     async def get_owned(
-        self, competitor_id: uuid.UUID, user_id: uuid.UUID, session: AsyncSession
+        self, competitor_id: uuid.UUID, user_id: int, session: AsyncSession
     ) -> Competitor:
         """Another user's competitor is "not found", so IDs cannot be probed."""
-        competitor = await self.competitor_repo.get_by_id(competitor_id, session)
+        competitor = await self.competitor_repo.get_by_uuid(competitor_id, session)
         if not competitor or competitor.user_id != user_id:
             raise NotFound("Competitor not found")
         return competitor
 
     async def add_competitor(
         self,
-        user_id: uuid.UUID,
+        user_id: int,
         name: str,
         main_url: str,
         queue: JobQueue,
@@ -91,7 +91,7 @@ class CompetitorService:
             )
         except IntegrityError as exc:
             await self._raise_if_name_taken(exc, session)
-        competitor_id = competitor.id
+        competitor_id, public_id = competitor.id, competitor.uuid
         await record_user_action(
             session, user_id, UserAction.competitor_created, competitor
         )
@@ -100,8 +100,8 @@ class CompetitorService:
         try:
             await queue.publish(
                 JobTask.discovery,
-                {"competitor_id": str(competitor_id)},
-                dedup_id=f"discovery-{competitor_id}",
+                {"competitor_id": str(public_id)},
+                dedup_id=f"discovery-{public_id}",
             )
         except ServiceError:
             await self.competitor_repo.update(
@@ -130,6 +130,7 @@ class CompetitorService:
                     competitor, DiscoveryStatus.failed, session
                 )
                 return
+            competitor_pk = competitor.id
             attempt = competitor.discovery_attempts + 1
             main_url = competitor.main_url
             await self.competitor_repo.update(
@@ -147,7 +148,9 @@ class CompetitorService:
             if not discovered:
                 raise SourceDiscoveryFailed()
             async with session_factory() as session:
-                await self._save_pages(competitor_id, discovered, session)
+                await self._save_pages(
+                    competitor_id, competitor_pk, discovered, session
+                )
         except Exception as exc:  # whatever went wrong, the attempt is spent
             final = attempt >= settings.JOB_STEP_ATTEMPTS
             log.warning(
@@ -170,6 +173,7 @@ class CompetitorService:
     async def _save_pages(
         self,
         competitor_id: uuid.UUID,
+        competitor_pk: int,
         discovered: list[tuple[str, str]],
         session: AsyncSession,
     ) -> None:
@@ -179,7 +183,7 @@ class CompetitorService:
         await self.source_repo.bulk_create(
             [
                 CompetitorSource(
-                    competitor_id=competitor_id,
+                    competitor_id=competitor_pk,
                     url=url,
                     source_type=self._to_source_type(source_type),
                 )
@@ -235,7 +239,7 @@ class CompetitorService:
         await self.competitor_repo.delete(competitor, session)
         await session.commit()
 
-    async def _ensure_room(self, user_id: uuid.UUID, session: AsyncSession) -> None:
+    async def _ensure_room(self, user_id: int, session: AsyncSession) -> None:
         """
         The user's row stays locked until the competitor is committed, so two
         requests cannot both take the last place (R-LIM-1).

@@ -109,22 +109,22 @@ async def start(competitor, current_user, redis_client, job_queue, session_facto
     async def trigger() -> uuid.UUID:
         async with session_factory() as session:
             job = await ResearchService().trigger(
-                competitor.id,
+                competitor.uuid,
                 current_user.id,
                 RedisClient(redis_client),
                 job_queue,
                 session,
             )
-            return job.id
+            return job.uuid
 
     return trigger
 
 
 async def load(session_factory, job_id) -> tuple[Job, JobCheckpoint | None, list]:
     async with session_factory() as session:
-        job = await session.get(Job, job_id)
-        checkpoint = await session.get(JobCheckpoint, job_id)
-        reports = await session.exec(select(Report).where(Report.job_id == job_id))
+        job = (await session.exec(select(Job).where(Job.uuid == job_id))).one()
+        checkpoint = await session.get(JobCheckpoint, job.id)
+        reports = await session.exec(select(Report).where(Report.job_id == job.id))
         return job, checkpoint, list(reports.all())
 
 
@@ -152,7 +152,7 @@ async def test_trigger_when_the_queue_is_down_fails_the_job(
     job_queue.error = ServiceError("The job queue is unavailable")
 
     response = await auth_client.post(
-        "/api/v1/research/trigger", json={"competitor_id": str(competitor.id)}
+        "/api/v1/research/trigger", json={"competitor_id": str(competitor.uuid)}
     )
 
     assert response.status_code == 500
@@ -188,7 +188,7 @@ async def test_run_step_whole_job_saves_one_report(start, job_queue, session_fac
     ]
     assert job_queue.messages[-1][:2] == (
         JobTask.report_delivery,
-        {"report_id": str(report.id)},
+        {"report_id": str(report.uuid)},
     )
     assert worker.llm.roles.count("query_generator") == 1
     assert worker.llm.roles.count("synthesis") == 1
@@ -330,7 +330,8 @@ async def test_run_step_next_step_not_published_is_published_on_redelivery(
 async def set_lease(session_factory, job_id, attempts: int, expires_in: int) -> None:
     """As left behind by a delivery that is running, or whose process was killed."""
     async with session_factory() as session:
-        checkpoint = await session.get(JobCheckpoint, job_id)
+        job = (await session.exec(select(Job).where(Job.uuid == job_id))).one()
+        checkpoint = await session.get(JobCheckpoint, job.id)
         checkpoint.attempts = attempts
         checkpoint.lease_token = uuid.uuid4()
         checkpoint.lease_until = datetime.now(UTC) + timedelta(seconds=expires_in)
@@ -434,7 +435,7 @@ async def test_run_step_delivered_twice_at_once_runs_once(
     committing_session.add(competitor)
     await committing_session.commit()
     job = await ResearchService().trigger(
-        competitor.id,
+        competitor.uuid,
         committing_user.id,
         RedisClient(redis_client),
         job_queue,
@@ -443,10 +444,10 @@ async def test_run_step_delivered_twice_at_once_runs_once(
     llm = SlowLLM()
     worker = Worker(job_queue, sessions, llm)
 
-    first = asyncio.create_task(worker.deliver(job.id, 0))
+    first = asyncio.create_task(worker.deliver(job.uuid, 0))
     await asyncio.wait_for(llm.started.wait(), 5)
     with pytest.raises(JobStepBusy):
-        await worker.deliver(job.id, 0)
+        await worker.deliver(job.uuid, 0)
     llm.release.set()
     await first
 

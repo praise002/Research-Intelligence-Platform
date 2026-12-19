@@ -73,9 +73,9 @@ async def test_admin_sign_in_actions_are_recorded(client: AsyncClient, boss, ent
         "admin.sessions_revoked",
     ]
     assert (rows[0].actor_id, rows[0].actor_email, rows[0].ip) == (None, "script", None)
-    assert {(row.actor_id, row.actor_email) for row in rows[1:]} == {(boss.id, EMAIL)}
+    assert {(row.actor_id, row.actor_email) for row in rows[1:]} == {(boss.uuid, EMAIL)}
     assert {(row.target_type, row.target_id) for row in rows} == {
-        ("admin_user", boss.id)
+        ("admin_user", boss.uuid)
     }
     assert {row.user_agent for row in rows[1:]} == {AGENT["User-Agent"]}
     assert all(row.ip for row in rows[1:])
@@ -94,7 +94,7 @@ async def test_script_actions_are_recorded(service, boss, db_session, redis, ent
         ("admin.password_reset", "script", ["password_hash"]),
         ("admin.deactivated", "script", ["is_active"]),
     ]
-    assert {row.target_id for row in rows} == {boss.id}
+    assert {row.target_id for row in rows} == {boss.uuid}
 
 
 async def test_refused_deactivation_is_not_recorded(
@@ -130,16 +130,16 @@ async def test_reading_a_report_is_recorded(
     db_session.add(report)
     await db_session.commit()
 
-    read = await admin_client.get(f"/api/v1/admin/reports/review/{report.id}")
+    read = await admin_client.get(f"/api/v1/admin/reports/review/{report.uuid}")
 
     assert read.status_code == 200
     assert read.json()["data"]["content"] == "Report text"
     [row] = await entries(admin=True)
     assert (row.action, row.actor_id, row.target_type, row.target_id) == (
         "admin.report_read",
-        admin.id,
+        admin.uuid,
         "report",
-        report.id,
+        report.uuid,
     )
 
 
@@ -181,11 +181,11 @@ async def test_filters_narrow_the_log(admin_client: AsyncClient, logged, current
     past = (datetime.now(UTC) - hour).isoformat()
     future = (datetime.now(UTC) + hour).isoformat()
 
-    assert await total(actor_id=str(current_user.id)) == 3
+    assert await total(actor_id=str(current_user.uuid)) == 3
     assert await total(actor_email=current_user.email.upper()) == 3
     assert await total(actor_email="nobody@example.com") == 0
     assert await total(action=["auth.login", "auth.logout"]) == 2
-    assert await total(target_type="user", target_id=str(current_user.id)) == 3
+    assert await total(target_type="user", target_id=str(current_user.uuid)) == 3
     assert await total(target_type="report") == 0
     assert await total(**{"from": past, "to": future}) == 3
     assert await total(**{"from": future}) == 0

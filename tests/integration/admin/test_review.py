@@ -80,7 +80,7 @@ async def test_review_list_holds_low_scoring_and_low_rated_reports(
     assert response.status_code == 200
     body = response.json()
     assert [item["id"] for item in body["data"]] == [
-        str(reports[name].id) for name in LISTED
+        str(reports[name].uuid) for name in LISTED
     ]
     assert body["meta"] == {"total": 4, "limit": 20, "offset": 0}
     rated = body["data"][1]
@@ -104,7 +104,7 @@ async def test_review_list_holds_low_scoring_and_low_rated_reports(
         ["low_rating"],
     ]
     assert "quality_score" not in response.text
-    assert rated["user_id"] == str(owner.id)
+    assert rated["user_id"] == str(owner.uuid)
     assert rated["competitor"]["name"] == "Acme"
     assert body["data"][0]["rating"] is None
     assert "Text of" not in response.text
@@ -113,7 +113,7 @@ async def test_review_list_holds_low_scoring_and_low_rated_reports(
 async def test_review_list_is_paged(admin_client: AsyncClient, reports):
     body = (await admin_client.get(URL, params={"limit": 1, "offset": 2})).json()
 
-    assert [item["id"] for item in body["data"]] == [str(reports["low_both"].id)]
+    assert [item["id"] for item in body["data"]] == [str(reports["low_both"].uuid)]
     assert body["meta"] == {"total": 4, "limit": 1, "offset": 2}
 
 
@@ -122,9 +122,9 @@ async def test_review_report_returns_the_text_and_logs_the_read(
 ):
     caplog.set_level(logging.INFO)
     report = reports["rated_two"]
-    admin_id = admin.id
+    admin_id = admin.uuid
 
-    response = await admin_client.get(f"{URL}/{report.id}")
+    response = await admin_client.get(f"{URL}/{report.uuid}")
 
     assert response.status_code == 200
     data = response.json()["data"]
@@ -136,15 +136,15 @@ async def test_review_report_returns_the_text_and_logs_the_read(
         if "admin.report.read" in record.getMessage()
     ]
     assert f"admin_id={admin_id}" in line
-    assert f"report_id={report.id}" in line
-    assert f"owner_id={owner.id}" in line
+    assert f"report_id={report.uuid}" in line
+    assert f"owner_id={owner.uuid}" in line
 
 
 @pytest.mark.parametrize("name", ["at_the_bar", "rated_three", "ungraded"])
 async def test_review_report_not_on_the_list_is_404(
     admin_client: AsyncClient, reports, name: str
 ):
-    response = await admin_client.get(f"{URL}/{reports[name].id}")
+    response = await admin_client.get(f"{URL}/{reports[name].uuid}")
 
     assert response.status_code == 404
     assert "Text of" not in response.text

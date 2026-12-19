@@ -48,12 +48,12 @@ async def test_research_saved_competitor_returns_report_and_total_cost(
 ):
     llm = PricedLLM()
 
-    run = await ResearchService().research(competitor.id, clients(llm), db_session)
+    run = await ResearchService().research(competitor.uuid, clients(llm), db_session)
 
     assert "## Executive Summary" in run.state["report_content"]
     assert run.state["competitor_name"] == "Acme"
     assert run.state["competitor_url"] == "https://acme.example"
-    assert run.state["user_id"] == competitor.user_id
+    assert run.state["user_id"] == competitor.user_uuid
     calls = len(llm.roles)
     assert run.usage.calls == calls
     assert run.usage.input_tokens == 100 * calls
@@ -86,7 +86,7 @@ async def test_research_starts_from_the_competitors_most_useful_saved_pages(
         for path in paths
     )
     await db_session.commit()
-    competitor_id = competitor.id
+    competitor_id = competitor.uuid
     db_session.expunge_all()
 
     run = await ResearchService().research(

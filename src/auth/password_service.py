@@ -164,7 +164,7 @@ class PasswordService:
             raise InvalidCode()
         if not await redis.consume_code(RESET, email, code):
             raise InvalidCode()
-        return await redis.create_reset_token(str(user.id))
+        return await redis.create_reset_token(str(user.uuid))
 
     async def reset(
         self,
@@ -180,7 +180,7 @@ class PasswordService:
         await self._set_password(
             user, new_password, UserAction.password_reset_completed, session, redis
         )
-        log.info("auth.password.reset", user_id=str(user.id))
+        log.info("auth.password.reset", user_id=str(user.uuid))
 
     async def change(
         self,
@@ -196,7 +196,7 @@ class PasswordService:
         await self._set_password(
             user, new_password, UserAction.password_changed, session, redis
         )
-        log.info("auth.password.changed", user_id=str(user.id))
+        log.info("auth.password.changed", user_id=str(user.uuid))
         return await self.auth.create_token_pair(user, redis)
 
     async def _set_password(
@@ -211,4 +211,4 @@ class PasswordService:
         await self.repo.update(user, {"password_hash": password_hash}, session)
         await record_user_action(session, user.id, action, user, ["password_hash"])
         await session.commit()
-        await self.auth.revoke_all_tokens(str(user.id), redis)
+        await self.auth.revoke_all_tokens(str(user.uuid), redis)

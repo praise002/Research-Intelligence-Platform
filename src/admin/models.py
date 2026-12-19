@@ -1,18 +1,16 @@
-import uuid
 from datetime import datetime
 
 from sqlalchemy import Column, DateTime, func
 from sqlmodel import Field
 
-from src.db.base import SQLModel
+from src.db.keys import Keyed
 
 
-class AdminUser(SQLModel, table=True):
+class AdminUser(Keyed, table=True):
     """Staff accounts, apart from users. Created only by scripts/create_superuser.py."""
 
     __tablename__ = "admin_user"
 
-    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     email: str = Field(unique=True, max_length=255)
     name: str = Field(max_length=100)
     password_hash: str = Field(max_length=255)

@@ -3,7 +3,6 @@ The daily cleanup (R-OPS-6, R-OPS-7): removes what has expired and erases the
 accounts whose grace period is over. Safe to repeat.
 """
 
-import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
@@ -82,16 +81,18 @@ class RetentionService:
         grace = timedelta(days=settings.ACCOUNT_DELETION_GRACE_DAYS)
         async with session_factory() as session:
             due = await self.account_repo.list_due_for_erasure(now - grace, session)
-        for user_id in due:
+        for user_id, public_id in due:
             try:
                 async with session_factory() as session:
                     await self._erase(user_id, now, redis, session)
             except Exception:  # whatever it is, the others are still erased
-                log.error("privacy.erasure.failed", user_id=str(user_id), exc_info=True)
+                log.error(
+                    "privacy.erasure.failed", user_id=str(public_id), exc_info=True
+                )
 
     async def _erase(
         self,
-        user_id: uuid.UUID,
+        user_id: int,
         now: datetime,
         redis: RedisService,
         session: AsyncSession,
@@ -103,9 +104,10 @@ class RetentionService:
         if erase_after(user.deletion_requested_at) > now:
             return
         # Redis first: if it fails, the account is tried again tomorrow.
-        await AuthService().revoke_all_tokens(str(user_id), redis)
-        await redis.client.delete(daily_limit_key(user_id))
+        public_id = user.uuid
+        await AuthService().revoke_all_tokens(str(public_id), redis)
+        await redis.client.delete(daily_limit_key(public_id))
         await self.audit_repo.forget_user(user_id, session)
         await self.account_repo.erase(user, session)
         await session.commit()
-        log.info("privacy.account.erased", user_id=str(user_id))
+        log.info("privacy.account.erased", user_id=str(public_id))

@@ -184,7 +184,7 @@ async def test_get_competitor_of_another_user_returns_404(
     db_session.add(competitor)
     await db_session.commit()
 
-    response = await auth_client.get(f"{URL}/{competitor.id}")
+    response = await auth_client.get(f"{URL}/{competitor.uuid}")
 
     assert response.status_code == 404
     assert response.json()["err_code"] == "not_found"

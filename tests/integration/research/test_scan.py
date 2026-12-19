@@ -142,7 +142,7 @@ async def research(
     )
     async with session_factory() as session:
         await ResearchService().trigger(
-            competitor.id, competitor.user_id, Counter(), job_queue, session
+            competitor.uuid, competitor.user_id, Counter(), job_queue, session
         )
     await worker.drain()
 
@@ -184,7 +184,7 @@ async def test_scan_price_change_creates_one_alert(
     assert alert.content == "The team plan went from $10 to $20."
     assert alert.source_url == PRICING
     assert alert.email_pending
-    assert alert_messages(job_queue) == [{"alert_id": str(alert.id)}]
+    assert alert_messages(job_queue) == [{"alert_id": str(alert.uuid)}]
     [job] = await scan_jobs(session_factory)
     assert job.status == "completed"
     assert job.id == alert.job_id

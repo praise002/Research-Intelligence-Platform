@@ -88,7 +88,7 @@ async def test_dispatch_due_schedule_starts_one_job_per_competitor(
     started = await jobs(session_factory)
     assert len({job.competitor_id for job in started}) == 3
     assert {(job.job_type, job.status) for job in started} == {("scheduled", "pending")}
-    assert sorted(queued(job_queue)) == sorted(str(job.id) for job in started)
+    assert sorted(queued(job_queue)) == sorted(str(job.uuid) for job in started)
     assert {task for task, _, _ in job_queue.messages} == {JobTask.research_step}
     async with session_factory() as session:
         checkpoint = await session.get(JobCheckpoint, started[0].id)
@@ -253,7 +253,7 @@ async def test_dispatch_leaves_on_demand_jobs_alone(
     await add_schedule(status="paused")
     competitor = (await db_session.exec(select(Competitor))).one()
     await auth_client.post(
-        "/api/v1/research/trigger", json={"competitor_id": str(competitor.id)}
+        "/api/v1/research/trigger", json={"competitor_id": str(competitor.uuid)}
     )
 
     await dispatch(datetime.now(UTC) + timedelta(days=1))
@@ -272,7 +272,7 @@ async def test_dispatch_scheduled_job_runs_to_a_report(
     await Worker(job_queue, session_factory).drain()
 
     [job] = await jobs(session_factory)
-    job, _, reports = await load(session_factory, job.id)
+    job, _, reports = await load(session_factory, job.uuid)
     assert job.status == "completed"
     assert len(reports) == 1
 

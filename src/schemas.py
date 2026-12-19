@@ -1,10 +1,21 @@
 """Response envelopes and pagination shared by every domain."""
 
-from typing import Generic, Literal, TypeVar
+from typing import Annotated, Generic, Literal, TypeVar
+from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field
 
 T = TypeVar("T")
+
+
+def _public(attribute: str, name: str) -> object:
+    """Read from a record's `attribute`; shown, and accepted, as `name`."""
+    return Annotated[UUID, Field(validation_alias=AliasChoices(attribute, name))]
+
+
+PublicId = _public("uuid", "id")
+PublicUserId = _public("user_uuid", "user_id")
+PublicCompetitorId = _public("competitor_uuid", "competitor_id")
 
 
 class ApiResponse(BaseModel, Generic[T]):

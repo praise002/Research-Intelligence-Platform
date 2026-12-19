@@ -30,10 +30,10 @@ def initial_state(
 ) -> ResearchState:
     """The state a run starts from. The competitor's sources must be loaded."""
     return new_state(
-        competitor_id=competitor.id,
+        competitor_id=competitor.uuid,
         competitor_name=competitor.name,
         competitor_url=competitor.main_url,
-        user_id=competitor.user_id,
+        user_id=competitor.user_uuid,
         job_id=job_id,
         trigger_source=trigger_source,
         saved_pages=rank_pages(

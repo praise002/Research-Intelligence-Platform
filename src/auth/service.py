@@ -45,13 +45,13 @@ class AuthService:
             parsed = uuid.UUID(user_id)
         except ValueError:
             return None
-        return await self.repo.get_by_id(parsed, session)
+        return await self.repo.get_by_uuid(parsed, session)
 
     async def create_token_pair(
         self, user: User, redis: RedisService
     ) -> dict[str, str]:
         """Start a new session and issue its tokens."""
-        return await sessions.open_session(sessions.USER, user.id, user.email, redis)
+        return await sessions.open_session(sessions.USER, user.uuid, user.email, redis)
 
     async def refresh(
         self, token_data: dict, session: AsyncSession, redis: RedisService
@@ -87,7 +87,7 @@ class AuthService:
         self, user: User, session: AsyncSession, redis: RedisService
     ) -> None:
         await record_user_action(session, user.id, UserAction.sessions_revoked, user)
-        await self.revoke_all_tokens(str(user.id), redis)
+        await self.revoke_all_tokens(str(user.uuid), redis)
         await session.commit()
 
     async def sign_in(
@@ -174,7 +174,7 @@ class AuthService:
         await session.commit()
         return user
 
-    async def cancel_deletion(self, user_id: uuid.UUID, session: AsyncSession) -> User:
+    async def cancel_deletion(self, user_id: int, session: AsyncSession) -> User:
         """Signing in within the grace period restores the account (R-OPS-7)."""
         user = await self.repo.lock(user_id, session)
         if user is None:  # erased just now
@@ -196,7 +196,7 @@ class AuthService:
                 session, user.id, UserAction.account_restored, user
             )
             await session.commit()
-            log.info("auth.account.restored", user_id=str(user_id))
+            log.info("auth.account.restored", user_id=str(user.uuid))
         return user
 
     async def _register_google_user(

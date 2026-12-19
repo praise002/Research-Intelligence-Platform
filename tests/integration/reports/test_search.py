@@ -20,7 +20,7 @@ async def test_search_reports_returns_only_matches_newest_first(
     response = await auth_client.get(REPORTS, params={"q": "prices"})
 
     assert response.status_code == 200
-    assert ids(response) == [str(new.id), str(old.id)]  # "price" and "pricing"
+    assert ids(response) == [str(new.uuid), str(old.uuid)]  # "price" and "pricing"
     assert response.json()["meta"]["total"] == 2
     assert "content" not in response.json()["data"][0]
 
@@ -33,7 +33,7 @@ async def test_search_reports_finds_a_price(
 
     response = await auth_client.get(REPORTS, params={"q": "$12.50"})
 
-    assert ids(response) == [str(match.id)]
+    assert ids(response) == [str(match.uuid)]
 
 
 async def test_search_reports_excludes_other_users(
@@ -44,7 +44,7 @@ async def test_search_reports_excludes_other_users(
 
     response = await auth_client.get(REPORTS, params={"q": "enterprise"})
 
-    assert ids(response) == [str(own.id)]
+    assert ids(response) == [str(own.uuid)]
     assert response.json()["meta"]["total"] == 1
 
 
@@ -58,9 +58,9 @@ async def test_search_reports_requires_every_word_unless_told_otherwise(
     either = await auth_client.get(REPORTS, params={"q": "api or trial"})
     without = await auth_client.get(REPORTS, params={"q": "free -api"})
 
-    assert ids(every) == [str(both.id)]
-    assert ids(either) == [str(one.id), str(both.id)]
-    assert ids(without) == [str(one.id)]
+    assert ids(every) == [str(both.uuid)]
+    assert ids(either) == [str(one.uuid), str(both.uuid)]
+    assert ids(without) == [str(one.uuid)]
 
 
 async def test_search_reports_paginates(
@@ -74,7 +74,7 @@ async def test_search_reports_paginates(
         REPORTS, params={"q": "pricing", "limit": 1, "offset": 1}
     )
 
-    assert ids(response) == [str(reports[1].id)]
+    assert ids(response) == [str(reports[1].uuid)]
     assert response.json()["meta"] == {"total": 2, "limit": 1, "offset": 1}
 
 

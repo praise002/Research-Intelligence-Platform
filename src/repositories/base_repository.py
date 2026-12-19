@@ -23,9 +23,17 @@ class BaseRepository(Generic[ModelType]):
         await session.refresh(obj)
         return obj
 
-    async def get_by_id(self, id: uuid.UUID, session: AsyncSession) -> ModelType | None:
+    async def get_by_id(self, id: int, session: AsyncSession) -> ModelType | None:
         result = await session.exec(
             select(self.model).where(self.model.id == id)  # type: ignore[attr-defined]
+        )
+        return result.first()
+
+    async def get_by_uuid(
+        self, public_id: uuid.UUID, session: AsyncSession
+    ) -> ModelType | None:
+        result = await session.exec(
+            select(self.model).where(self.model.uuid == public_id)  # type: ignore[attr-defined]
         )
         return result.first()
 

@@ -295,6 +295,8 @@ Detail and proposed fixes are in [the feature plans](plans/README.md).
 | G-145 | No limit stops spending in money. One person can register several accounts | Watch the cost routes; disable abusers |
 | G-146 | An account over its cap keeps its competitors, so "run now" fails when they outnumber its daily runs | Delete some, or an admin sets the plan to paid |
 | G-147 | The plan limits are untested against real costs, and there is no billing | Revisit the numbers |
+| G-148 | The move to integer keys rewrites and locks every table | Run it before there is traffic |
+| G-149 | No speed gain from the integer keys has been measured | Measure filtering before adding indexes |
 
 ## Recorded elsewhere
 

@@ -1,4 +1,3 @@
-import uuid
 from datetime import datetime
 
 from sqlalchemy.dialects.postgresql import insert
@@ -15,21 +14,17 @@ class ScheduleRepository(BaseRepository[Schedule]):
     def __init__(self) -> None:
         super().__init__(Schedule)
 
-    async def get_by_user(
-        self, user_id: uuid.UUID, session: AsyncSession
-    ) -> Schedule | None:
+    async def get_by_user(self, user_id: int, session: AsyncSession) -> Schedule | None:
         result = await session.exec(select(Schedule).where(Schedule.user_id == user_id))
         return result.first()
 
-    async def lock_for_user(
-        self, user_id: uuid.UUID, session: AsyncSession
-    ) -> Schedule:
+    async def lock_for_user(self, user_id: int, session: AsyncSession) -> Schedule:
         """
         The user's row, created with the defaults if there is none, and locked
         until the transaction ends. Concurrent changes therefore run in turn.
         """
         defaults = Schedule(user_id=user_id).model_dump(
-            exclude={"created_at", "updated_at"}
+            exclude={"id", "created_at", "updated_at"}
         )
         await session.exec(
             insert(Schedule)
@@ -42,7 +37,7 @@ class ScheduleRepository(BaseRepository[Schedule]):
         return result.one()
 
     async def lock_next_due(
-        self, now: datetime, skip: list[uuid.UUID], session: AsyncSession
+        self, now: datetime, skip: list[int], session: AsyncSession
     ) -> Schedule | None:
         """
         One active schedule of an enabled user that is due, or has no next run

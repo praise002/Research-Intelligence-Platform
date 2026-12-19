@@ -104,5 +104,5 @@ async def run_now(
     )
     return ApiResponse(
         message=message,
-        data=ScheduleRunResponse(job_ids=[job.id for job in jobs]),
+        data=ScheduleRunResponse(job_ids=[job.uuid for job in jobs]),
     )

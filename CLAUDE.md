@@ -24,6 +24,8 @@ Spec, approval, `implement` one slice, `verify` before committing code. Style: t
 - Success `{status, message, data}` (lists add `meta`); errors `{status: "failure", message, err_code}`.
 - Errors subclass `ARCIPError`; services never raise `HTTPException`.
 - Another user's resource is 404.
+- Tables inherit `Keyed` (`src/db/keys.py`): an integer `id` for keys and joins, a `uuid` for the
+  outside. Responses, tokens, queue messages, Redis keys and logs carry only the `uuid`.
 - Server-side fetches of user or discovered URLs go through `src/providers/safe_http.py`.
 - Background jobs run on Celery in development and QStash in production; only `src/tasks/` imports Celery.
 - structlog only. Settings come from `src.config.settings`. Never print `.env` contents.

@@ -28,9 +28,9 @@ def _fields(report: Report) -> dict:
     """The score itself is in no response (R-REP-6)."""
     feedback = report.feedback
     return {
-        "id": report.id,
-        "job_id": report.job_id,
-        "user_id": report.user_id,
+        "id": report.uuid,
+        "job_id": report.job_uuid,
+        "user_id": report.user_uuid,
         "competitor": CompetitorSummary.model_validate(report.competitor),
         "reasons": _review_reasons(report),
         "rating": feedback.rating if feedback else None,
@@ -60,7 +60,7 @@ def user_status(user: User) -> UserStatus:
 def _user_fields(user: User) -> dict:
     requested = user.deletion_requested_at
     return {
-        "id": user.id,
+        "id": user.uuid,
         "first_name": user.first_name,
         "last_name": user.last_name,
         "email": user.email,

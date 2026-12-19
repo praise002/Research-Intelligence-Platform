@@ -28,7 +28,7 @@ async def add_competitors(session: AsyncSession, user_id, count: int) -> list:
     ]
     session.add_all(rows)
     await session.commit()
-    return [row.id for row in rows]
+    return [row.uuid for row in rows]
 
 
 async def saved_jobs(session: AsyncSession) -> list[Job]:
@@ -57,9 +57,9 @@ async def test_run_now_starts_one_job_per_own_competitor(
     assert body["message"] == "Research started for 3 of 3 competitors"
     assert body["data"]["status"] == "pending"
     jobs = await saved_jobs(db_session)
-    assert sorted(job.competitor_id for job in jobs) == sorted(own)
+    assert sorted(job.competitor_uuid for job in jobs) == sorted(own)
     assert {job.job_type for job in jobs} == {"on_demand"}
-    assert sorted(body["data"]["job_ids"]) == sorted(str(job.id) for job in jobs)
+    assert sorted(body["data"]["job_ids"]) == sorted(str(job.uuid) for job in jobs)
     # Queued at once, not staggered.
     assert len(job_queue.messages) == 3
 
@@ -137,7 +137,7 @@ async def test_run_now_queue_fails_midway_reports_the_started_jobs(
     assert response.status_code == 202
     assert response.json()["message"] == "Research started for 1 of 3 competitors"
     [started] = response.json()["data"]["job_ids"]
-    statuses = {str(job.id): job.status for job in await saved_jobs(db_session)}
+    statuses = {str(job.uuid): job.status for job in await saved_jobs(db_session)}
     assert statuses.pop(started) == "pending"
     assert list(statuses.values()) == ["failed", "failed"]
 

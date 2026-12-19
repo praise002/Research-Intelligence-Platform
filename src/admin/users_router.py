@@ -119,7 +119,7 @@ async def disable_user(
     service: Service,
     redis: Redis,
 ) -> ApiResponse[AdminUserSummary]:
-    user = await service.disable(user_id, body.reason, admin.id, client, redis, session)
+    user = await service.disable(user_id, body.reason, admin, client, redis, session)
     return ApiResponse(message="User disabled", data=to_user_summary(user))
 
 
@@ -141,7 +141,7 @@ async def enable_user(
     service: Service,
     redis: Redis,
 ) -> ApiResponse[AdminUserSummary]:
-    user = await service.enable(user_id, admin.id, client, redis, session)
+    user = await service.enable(user_id, admin, client, redis, session)
     return ApiResponse(message="User enabled", data=to_user_summary(user))
 
 
@@ -160,7 +160,7 @@ async def revoke_user_sessions(
     service: Service,
     redis: Redis,
 ) -> ApiResponse[None]:
-    await service.revoke_sessions(user_id, admin.id, client, redis, session)
+    await service.revoke_sessions(user_id, admin, client, redis, session)
     return ApiResponse(message="Signed out of all devices")
 
 
@@ -186,7 +186,7 @@ async def reset_user_password(
     service: Service,
     redis: Redis,
 ) -> ApiResponse[None]:
-    sent = await service.send_password_reset(user_id, admin.id, client, redis, session)
+    sent = await service.send_password_reset(user_id, admin, client, redis, session)
     send_email_by_type(
         background_tasks, "password_reset", sent.email, sent.name, code=sent.code
     )
@@ -213,7 +213,7 @@ async def delete_user(
     redis: Redis,
 ) -> ApiResponse[AdminUserSummary]:
     user = await service.request_deletion(
-        user_id, body.reason, admin.id, client, redis, session
+        user_id, body.reason, admin, client, redis, session
     )
     return ApiResponse(message="Deletion requested", data=to_user_summary(user))
 
@@ -235,7 +235,7 @@ async def cancel_user_deletion(
     session: Session,
     service: Service,
 ) -> ApiResponse[AdminUserSummary]:
-    user = await service.cancel_deletion(user_id, admin.id, client, session)
+    user = await service.cancel_deletion(user_id, admin, client, session)
     return ApiResponse(message="Deletion cancelled", data=to_user_summary(user))
 
 
@@ -257,7 +257,7 @@ async def set_user_plan(
     session: Session,
     service: Service,
 ) -> ApiResponse[AdminUserSummary]:
-    user = await service.set_plan(user_id, body.plan, admin.id, client, session)
+    user = await service.set_plan(user_id, body.plan, admin, client, session)
     return ApiResponse(message="Plan changed", data=to_user_summary(user))
 
 
@@ -279,7 +279,7 @@ async def reset_user_runs(
     service: Service,
     redis: Cache,
 ) -> ApiResponse[None]:
-    await service.reset_runs(user_id, admin.id, client, redis, session)
+    await service.reset_runs(user_id, admin, client, redis, session)
     return ApiResponse(message="Research runs reset")
 
 

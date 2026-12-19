@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 import pytest
 from httpx import AsyncClient
+from sqlmodel import select
 
 from src.competitors.dependencies import get_site_discovery
 from src.competitors.discovery import SiteDiscovery
@@ -142,7 +143,8 @@ async def test_run_discovery_attempts_cut_short_end_as_failed(
     """A killed process records nothing, so the count is checked before running."""
     competitor_id = (await add(auth_client)).json()["data"]["id"]
     async with session_factory() as session:
-        competitor = await session.get(Competitor, uuid.UUID(competitor_id))
+        query = select(Competitor).where(Competitor.uuid == uuid.UUID(competitor_id))
+        competitor = (await session.exec(query)).one()
         competitor.discovery_attempts = settings.JOB_STEP_ATTEMPTS
         await session.commit()
     discovery = Counting()

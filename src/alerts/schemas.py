@@ -1,10 +1,10 @@
 from datetime import datetime
-from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
 from src.alerts.enums import SignalType
 from src.competitors.schemas import CompetitorSummary
+from src.schemas import PublicId
 
 SUMMARY_CHARS = 120
 
@@ -12,7 +12,7 @@ SUMMARY_CHARS = 120
 class AlertRead(BaseModel):
     """GET /alerts/{id}: one alert in full."""
 
-    id: UUID
+    id: PublicId
     signal_type: SignalType
     content: str
     source_url: str | None  # where the change was read

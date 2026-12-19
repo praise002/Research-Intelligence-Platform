@@ -68,19 +68,19 @@ class ScheduledResearchService:
     ) -> None:
         """Safe to repeat and to run twice at once."""
         now = now or datetime.now(UTC)
-        failed: list[uuid.UUID] = []  # left for the next tick
+        failed: list[int] = []  # left for the next tick
         for _ in range(SCHEDULE_BATCH):
             async with session_factory() as session:
                 schedule = await self.schedule_repo.lock_next_due(now, failed, session)
                 if schedule is None:
                     break
-                schedule_id = schedule.id
+                schedule_id, public_id = schedule.id, schedule.uuid
                 try:
                     await self._start(schedule, now, session)
                 except Exception:  # whatever it is, the others still run
                     log.error(
                         "schedule.failed",
-                        schedule_id=str(schedule_id),
+                        schedule_id=str(public_id),
                         exc_info=True,
                     )
                     failed.append(schedule_id)
@@ -122,7 +122,7 @@ class ScheduledResearchService:
             schedule.last_run_at = now
             log.info(
                 "schedule.started",
-                schedule_id=str(schedule.id),
+                schedule_id=str(schedule.uuid),
                 jobs=len(competitors),
             )
         await self.schedule_repo.update(
@@ -141,14 +141,14 @@ class ScheduledResearchService:
             return
         since = now - timedelta(hours=settings.ALERT_SCAN_INTERVAL_HOURS)
         due = await self.job_repo.list_due_for_scan(since, room, session)
-        for competitor_id in due:
+        for competitor_id, competitor_uuid in due:
             try:
                 async with session.begin_nested():  # undone alone if it fails
                     await self._start_scan(competitor_id, slot, now, session)
             except Exception:  # whatever it is, the others still run
                 log.error(
                     "alerts.scan.not_started",
-                    competitor_id=str(competitor_id),
+                    competitor_id=str(competitor_uuid),
                     exc_info=True,
                 )
         if due:
@@ -157,7 +157,7 @@ class ScheduledResearchService:
 
     async def _start_scan(
         self,
-        competitor_id: uuid.UUID,
+        competitor_id: int,
         release_at: datetime,
         now: datetime,
         session: AsyncSession,
@@ -194,15 +194,16 @@ class ScheduledResearchService:
         session_factory: Callable[[], AsyncSession],
     ) -> None:
         async with session_factory() as session:
-            job_ids = await self.checkpoint_repo.list_releasable(
+            releasable = await self.checkpoint_repo.list_releasable(
                 now, RELEASE_BATCH, session
             )
-        for job_id in job_ids:
-            if not await self._publish(job_id, queue, session_factory):
+        for job_pk, job_id in releasable:
+            if not await self._publish(job_pk, job_id, queue, session_factory):
                 return
 
     async def _publish(
         self,
+        job_pk: int,
         job_id: uuid.UUID,
         queue: JobQueue,
         session_factory: Callable[[], AsyncSession],
@@ -213,6 +214,6 @@ class ScheduledResearchService:
             log.warning("schedule.release.queue_unavailable")
             return False
         async with session_factory() as session:
-            await self.checkpoint_repo.mark_published(job_id, 0, session)
+            await self.checkpoint_repo.mark_published(job_pk, 0, session)
             await session.commit()
         return True

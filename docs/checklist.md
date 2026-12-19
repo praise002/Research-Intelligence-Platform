@@ -525,3 +525,5 @@ service layer; API reference; security; third-party services; edge cases; known 
 - Spec 011 (2026-12-19): 011.1 competitor cap, 011.2 runs per plan and refunds, 011.3 usage route,
   011.4 admin plan and reset routes. Built together, so their tests were not seen failing first.
   `ON_DEMAND_JOBS_PER_DAY` is replaced by the plan settings.
+- Spec 012 (2026-12-19): integer keys inside, UUIDs outside. One change and one migration, because the
+  foreign keys could not be half converted; its own tests were written after the code.

@@ -56,7 +56,7 @@ async def test_deliver_emails_the_alert_once(
     alert = await save_alert()
 
     for _ in range(2):
-        await AlertDeliveryService().deliver(alert.id, session_factory)
+        await AlertDeliveryService().deliver(alert.uuid, session_factory)
 
     [message] = outbox.messages
     assert [to.email for to in message.recipients] == [current_user.email]
@@ -70,7 +70,7 @@ async def test_deliver_emails_the_alert_once(
 async def test_deliver_escapes_the_alert_text(save_alert, session_factory, outbox):
     alert = await save_alert("<script>alert(1)</script> {{ project_name }}")
 
-    await AlertDeliveryService().deliver(alert.id, session_factory)
+    await AlertDeliveryService().deliver(alert.uuid, session_factory)
 
     body = outbox.messages[0].body
     assert "<script>" not in body
@@ -86,8 +86,8 @@ async def test_deliver_gives_up_after_the_attempts_and_keeps_the_alert(
 
     for _ in range(settings.JOB_STEP_ATTEMPTS - 1):
         with pytest.raises(JobStepFailed):
-            await service.deliver(alert.id, session_factory)
-    await service.deliver(alert.id, session_factory)
+            await service.deliver(alert.uuid, session_factory)
+    await service.deliver(alert.uuid, session_factory)
 
     saved = await read(session_factory, alert)
     assert saved.delivered_at is None and not saved.email_pending
@@ -105,7 +105,7 @@ async def test_sweep_queues_stranded_alerts(save_alert, session_factory, job_que
 
     [(task, payload, _)] = job_queue.messages
     assert task == JobTask.alert_delivery
-    assert payload == {"alert_id": str(stranded.id)}
+    assert payload == {"alert_id": str(stranded.uuid)}
 
 
 async def test_sweep_message_covers_reports_and_alerts(job_queue, monkeypatch):
@@ -190,7 +190,7 @@ async def test_deliver_at_the_same_moment_sends_one_email(
     outbox.delay = 0.1
 
     results = await asyncio.gather(
-        *(AlertDeliveryService().deliver(alert.id, factory) for _ in range(5)),
+        *(AlertDeliveryService().deliver(alert.uuid, factory) for _ in range(5)),
         return_exceptions=True,
     )
 

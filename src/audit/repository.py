@@ -22,24 +22,22 @@ LogModel = type[AuditLog] | type[AdminAuditLog]
 class AuditRepository:
     async def add_user_entry(self, values: dict, session: AsyncSession) -> None:
         """The email is copied by the database, from the account as it is now."""
-        email = select(User.email).where(User.id == values["actor_id"])
-        await session.exec(
-            insert(AuditLog).values(
-                id=uuid.uuid4(), actor_email=email.scalar_subquery(), **values
-            )
-        )
+        actor = User.id == values["actor_id"]
+        values = values | {
+            "actor_id": select(User.uuid).where(actor).scalar_subquery(),
+            "actor_email": select(User.email).where(actor).scalar_subquery(),
+        }
+        await session.exec(insert(AuditLog).values(uuid=uuid.uuid4(), **values))
 
     async def add_admin_entry(self, values: dict, session: AsyncSession) -> None:
-        email: object = SCRIPT_ACTOR
+        values = values | {"actor_email": SCRIPT_ACTOR}
         if values["actor_id"] is not None:
-            email = (
-                select(AdminUser.email)
-                .where(AdminUser.id == values["actor_id"])
-                .scalar_subquery()
+            actor = AdminUser.id == values["actor_id"]
+            values["actor_id"] = select(AdminUser.uuid).where(actor).scalar_subquery()
+            values["actor_email"] = (
+                select(AdminUser.email).where(actor).scalar_subquery()
             )
-        await session.exec(
-            insert(AdminAuditLog).values(id=uuid.uuid4(), actor_email=email, **values)
-        )
+        await session.exec(insert(AdminAuditLog).values(uuid=uuid.uuid4(), **values))
 
     async def list_entries(
         self, model: LogModel, filters: AuditFilters, session: AsyncSession
@@ -81,11 +79,14 @@ class AuditRepository:
             conditions.append(col(model.created_at) <= filters.created_to)
         return conditions
 
-    async def forget_user(self, user_id: uuid.UUID, session: AsyncSession) -> None:
+    async def forget_user(self, user_id: int, session: AsyncSession) -> None:
         """Keeps what an erased account did, without saying who it was."""
         await session.exec(
             update(AuditLog)
-            .where(col(AuditLog.actor_id) == user_id)
+            .where(
+                col(AuditLog.actor_id)
+                == select(User.uuid).where(User.id == user_id).scalar_subquery()
+            )
             .values(actor_email=None)
         )
 

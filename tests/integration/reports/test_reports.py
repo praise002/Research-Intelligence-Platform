@@ -4,11 +4,13 @@ import uuid
 
 from httpx import AsyncClient
 
+from src.competitors.models import Competitor
+
 REPORTS = "/api/v1/reports"
 
 
 async def test_list_reports_newest_first_without_content(
-    auth_client: AsyncClient, current_user, save_report
+    db_session, auth_client: AsyncClient, current_user, save_report
 ):
     old = await save_report(current_user, age=60)
     new = await save_report(current_user, age=1)
@@ -18,7 +20,7 @@ async def test_list_reports_newest_first_without_content(
     body = response.json()
     assert response.status_code == 200
     assert body["status"] == "success"
-    assert [item["id"] for item in body["data"]] == [str(new.id), str(old.id)]
+    assert [item["id"] for item in body["data"]] == [str(new.uuid), str(old.uuid)]
     assert set(body["data"][0]) == {
         "id",
         "status",
@@ -28,7 +30,9 @@ async def test_list_reports_newest_first_without_content(
         "competitor",
     }
     assert body["data"][0]["sources_count"] == 3
-    assert body["data"][0]["competitor"]["id"] == str(new.competitor_id)
+    assert body["data"][0]["competitor"]["id"] == str(
+        (await db_session.get(Competitor, new.competitor_id)).uuid
+    )
     assert body["meta"] == {"total": 2, "limit": 20, "offset": 0}
 
 
@@ -41,7 +45,7 @@ async def test_list_reports_paginates(
 
     body = response.json()
     assert response.status_code == 200
-    assert [item["id"] for item in body["data"]] == [str(reports[1].id)]
+    assert [item["id"] for item in body["data"]] == [str(reports[1].uuid)]
     assert body["meta"] == {"total": 3, "limit": 1, "offset": 1}
 
 
@@ -65,16 +69,18 @@ async def test_list_reports_invalid_limit_is_422(auth_client: AsyncClient):
 
 
 async def test_get_report_returns_content(
-    auth_client: AsyncClient, current_user, save_report
+    db_session, auth_client: AsyncClient, current_user, save_report
 ):
     report = await save_report(current_user, content="# Rival\n\nPrices rose.")
 
-    response = await auth_client.get(f"{REPORTS}/{report.id}")
+    response = await auth_client.get(f"{REPORTS}/{report.uuid}")
 
     data = response.json()["data"]
     assert response.status_code == 200
     assert data["content"] == "# Rival\n\nPrices rose."
-    assert data["competitor"]["id"] == str(report.competitor_id)
+    assert data["competitor"]["id"] == str(
+        (await db_session.get(Competitor, report.competitor_id)).uuid
+    )
     assert data["feedback"] is None
 
 
@@ -83,7 +89,7 @@ async def test_get_report_of_another_user_is_404(
 ):
     report = await save_report(other_user)
 
-    response = await auth_client.get(f"{REPORTS}/{report.id}")
+    response = await auth_client.get(f"{REPORTS}/{report.uuid}")
 
     assert response.status_code == 404
     assert response.json() == {
@@ -112,7 +118,7 @@ async def test_responses_never_contain_quality_score(
 ):
     report = await save_report(current_user)
 
-    for url in (REPORTS, f"{REPORTS}/{report.id}"):
+    for url in (REPORTS, f"{REPORTS}/{report.uuid}"):
         response = await auth_client.get(url)
 
         assert response.status_code == 200

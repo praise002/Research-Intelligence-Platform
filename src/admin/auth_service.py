@@ -36,7 +36,7 @@ class AdminAuthService:
             parsed = uuid.UUID(admin_id)
         except ValueError:
             return None
-        return await self.repo.get_by_id(parsed, session)
+        return await self.repo.get_by_uuid(parsed, session)
 
     async def authenticate(
         self, token_data: dict, session: AsyncSession, redis: RedisService
@@ -68,12 +68,12 @@ class AdminAuthService:
         if not admin.is_active:
             raise UserNotActive()
         tokens = await sessions.open_session(
-            sessions.ADMIN, admin.id, admin.email, redis
+            sessions.ADMIN, admin.uuid, admin.email, redis
         )
         await self.repo.update(admin, {"last_login_at": datetime.now(UTC)}, session)
         await record_admin_action(session, admin.id, AdminAction.login, client, admin)
         await session.commit()
-        log.info("admin.login.succeeded", admin_id=str(admin.id))
+        log.info("admin.login.succeeded", admin_id=str(admin.uuid))
         return tokens
 
     async def refresh(
@@ -118,7 +118,7 @@ class AdminAuthService:
         await record_admin_action(
             session, admin.id, AdminAction.sessions_revoked, client, admin
         )
-        await self._end_sessions(admin.id, redis)
+        await self._end_sessions(admin.uuid, redis)
         await session.commit()
 
     async def _end_sessions(self, admin_id: uuid.UUID, redis: RedisService) -> None:
@@ -144,7 +144,9 @@ class AdminAuthService:
             ["password_hash"],
         )
         await self._set_password(admin, new_password, session, redis)
-        return await sessions.open_session(sessions.ADMIN, admin.id, admin.email, redis)
+        return await sessions.open_session(
+            sessions.ADMIN, admin.uuid, admin.email, redis
+        )
 
     async def create_superuser(
         self, email: str, name: str, password: str, session: AsyncSession
@@ -198,7 +200,7 @@ class AdminAuthService:
             changed_fields=["is_active"],
         )
         await session.commit()
-        await self._end_sessions(admin.id, redis)
+        await self._end_sessions(admin.uuid, redis)
 
     async def _active(self, email: str, session: AsyncSession) -> AdminUser:
         admin = await self.repo.get_by_email(email.strip().lower(), session)
@@ -216,4 +218,4 @@ class AdminAuthService:
         password_hash = await passwords.hash_async(password)
         await self.repo.update(admin, {"password_hash": password_hash}, session)
         await session.commit()
-        await self._end_sessions(admin.id, redis)
+        await self._end_sessions(admin.uuid, redis)

@@ -1,17 +1,17 @@
-import uuid
 from datetime import datetime, time
 from typing import TYPE_CHECKING, Optional
 
+from sqlalchemy import BigInteger
 from sqlmodel import Column, DateTime, Field, Relationship, func
 
-from src.db.base import SQLModel
+from src.db.keys import Keyed
 from src.schedule.enums import ScheduleFrequency, ScheduleStatus, Weekday
 
 if TYPE_CHECKING:
     from src.auth.models import User
 
 
-class Schedule(SQLModel, table=True):
+class Schedule(Keyed, table=True):
     """
     A user's research cadence settings. One schedule covers all of that
     user's competitors — a single job researches every competitor on
@@ -21,9 +21,9 @@ class Schedule(SQLModel, table=True):
     is the audit trail.
     """
 
-    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-
-    user_id: uuid.UUID = Field(foreign_key="user.id", unique=True, ondelete="CASCADE")
+    user_id: int = Field(
+        sa_type=BigInteger, foreign_key="user.id", unique=True, ondelete="CASCADE"
+    )
 
     user: Optional["User"] = Relationship(
         back_populates="schedule",

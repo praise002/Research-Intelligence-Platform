@@ -5,7 +5,7 @@ from pydantic import BaseModel, ConfigDict, field_validator
 
 from src.competitors.schemas import CompetitorSummary
 from src.research.enums import JobStatus, JobType
-from src.schemas import PageParams
+from src.schemas import PageParams, PublicCompetitorId, PublicId, PublicUserId
 
 
 class ResearchTriggerCreate(BaseModel):
@@ -24,8 +24,8 @@ class ResearchTriggerResponse(BaseModel):
 class JobStatusRead(BaseModel):
     """A user's view of their own job."""
 
-    id: UUID
-    competitor_id: UUID
+    id: PublicId
+    competitor_id: PublicCompetitorId
     job_type: JobType
     status: JobStatus
     started_at: datetime | None
@@ -59,7 +59,7 @@ class JobFilterParams(PageParams):
 class JobRead(BaseModel):
     """GET /admin/logs — admin only."""
 
-    id: UUID
+    id: PublicId
     job_type: JobType
     status: JobStatus
     queue_message_id: str | None
@@ -67,7 +67,7 @@ class JobRead(BaseModel):
     completed_at: datetime | None
     created_at: datetime
     competitor: CompetitorSummary
-    user_id: UUID
+    user_id: PublicUserId
     model_calls: int
     input_tokens: int
     output_tokens: int

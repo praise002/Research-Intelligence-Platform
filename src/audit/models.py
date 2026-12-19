@@ -11,11 +11,10 @@ from sqlalchemy import DateTime, String, func
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlmodel import Field
 
-from src.db.base import SQLModel
+from src.db.keys import Keyed
 
 
-class _AuditEntry(SQLModel):
-    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+class _AuditEntry(Keyed):
     actor_id: uuid.UUID | None = Field(default=None, index=True)
     # Blanked when the account is erased.
     actor_email: str | None = Field(default=None, max_length=255)

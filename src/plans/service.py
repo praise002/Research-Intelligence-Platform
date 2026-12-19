@@ -21,7 +21,7 @@ class PlanService:
     ) -> UsageRead:
         limits = limits_for(user.plan)
         # Raises if Redis is down: a full allowance is never made up (R-LIM-5).
-        count, seconds = await redis.counter(daily_limit_key(user.id))
+        count, seconds = await redis.counter(daily_limit_key(user.uuid))
         used = max(count, 0)
         return UsageRead(
             plan=user.plan,

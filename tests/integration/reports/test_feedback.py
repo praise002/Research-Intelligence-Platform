@@ -23,7 +23,7 @@ async def test_add_feedback_saves_it_and_shows_it_on_the_report(
     auth_client: AsyncClient, report
 ):
     created = await auth_client.post(
-        url(report.id), json={"rating": 4, "comment": "  Missed the API price.  "}
+        url(report.uuid), json={"rating": 4, "comment": "  Missed the API price.  "}
     )
 
     body = created.json()
@@ -34,10 +34,10 @@ async def test_add_feedback_saves_it_and_shows_it_on_the_report(
         4,
         "Missed the API price.",
     )
-    read = await auth_client.get(url(report.id))
+    read = await auth_client.get(url(report.uuid))
     assert read.status_code == 200
     assert read.json()["data"] == body["data"]
-    full = await auth_client.get(f"{REPORTS}/{report.id}")
+    full = await auth_client.get(f"{REPORTS}/{report.uuid}")
     assert full.json()["data"]["feedback"] == body["data"]
 
 
@@ -46,7 +46,7 @@ async def test_add_feedback_without_a_comment(
     auth_client: AsyncClient, report, comment: str | None
 ):
     response = await auth_client.post(
-        url(report.id), json={"rating": 1, "comment": comment}
+        url(report.uuid), json={"rating": 1, "comment": comment}
     )
 
     assert response.status_code == 201
@@ -57,7 +57,7 @@ async def test_add_feedback_removes_characters_the_database_refuses(
     auth_client: AsyncClient, report
 ):
     response = await auth_client.post(
-        url(report.id),
+        url(report.uuid),
         content=b'{"rating": 5, "comment": "a\\u0000b\\ud800c"}',
         headers={"Content-Type": "application/json"},
     )
@@ -69,9 +69,9 @@ async def test_add_feedback_removes_characters_the_database_refuses(
 async def test_add_feedback_twice_is_409_and_keeps_the_first(
     auth_client: AsyncClient, report
 ):
-    await auth_client.post(url(report.id), json={"rating": 5})
+    await auth_client.post(url(report.uuid), json={"rating": 5})
 
-    second = await auth_client.post(url(report.id), json={"rating": 1})
+    second = await auth_client.post(url(report.uuid), json={"rating": 1})
 
     assert second.status_code == 409
     assert second.json() == {
@@ -79,7 +79,7 @@ async def test_add_feedback_twice_is_409_and_keeps_the_first(
         "message": "You've already rated this report",
         "err_code": "feedback_already_exists",
     }
-    assert (await auth_client.get(url(report.id))).json()["data"]["rating"] == 5
+    assert (await auth_client.get(url(report.uuid))).json()["data"]["rating"] == 5
 
 
 @pytest.mark.parametrize(
@@ -97,15 +97,15 @@ async def test_add_feedback_twice_is_409_and_keeps_the_first(
 async def test_add_feedback_invalid_body_is_422(
     auth_client: AsyncClient, report, body: dict, field: str
 ):
-    response = await auth_client.post(url(report.id), json=body)
+    response = await auth_client.post(url(report.uuid), json=body)
 
     assert response.status_code == 422
     assert field in response.json()["errors"]
-    assert (await auth_client.get(url(report.id))).status_code == 404
+    assert (await auth_client.get(url(report.uuid))).status_code == 404
 
 
 async def test_get_feedback_before_rating_is_404(auth_client: AsyncClient, report):
-    response = await auth_client.get(url(report.id))
+    response = await auth_client.get(url(report.uuid))
 
     assert response.status_code == 404
     assert response.json()["message"] == "Feedback not found"
@@ -120,8 +120,8 @@ async def test_feedback_on_another_users_report_is_404(
 
     theirs = await save_report(other_user)
 
-    added = await auth_client.post(url(theirs.id), json={"rating": 1})
-    read = await auth_client.get(url(theirs.id))
+    added = await auth_client.post(url(theirs.uuid), json={"rating": 1})
+    read = await auth_client.get(url(theirs.uuid))
 
     for response in (added, read):
         assert response.status_code == 404
@@ -143,8 +143,9 @@ async def test_add_feedback_on_a_report_deleted_meanwhile_is_not_found(
     from src.reports.service import ReportService
 
     report_id, user_id = report.id, current_user.id
+    public_id = report.uuid
     async with session_factory() as session:
-        loaded = await ReportService().get_owned(report_id, user_id, session)
+        loaded = await ReportService().get_owned(public_id, user_id, session)
     await db_session.delete(await db_session.get(type(report), report_id))
     await db_session.commit()
 
@@ -171,7 +172,7 @@ async def test_add_feedback_concurrent_ratings_save_one(
     await committing_session.commit()
 
     responses = await asyncio.gather(
-        *(committing_client.post(url(saved.id), json={"rating": 5}) for _ in range(5))
+        *(committing_client.post(url(saved.uuid), json={"rating": 5}) for _ in range(5))
     )
 
     assert sorted(r.status_code for r in responses) == [201, 409, 409, 409, 409]

@@ -29,7 +29,7 @@ class ReportService:
 
     async def list_reports(
         self,
-        user_id: uuid.UUID,
+        user_id: int,
         query: str | None,
         limit: int,
         offset: int,
@@ -43,10 +43,10 @@ class ReportService:
         return items, total
 
     async def get_owned(
-        self, report_id: uuid.UUID, user_id: uuid.UUID, session: AsyncSession
+        self, report_id: uuid.UUID, user_id: int, session: AsyncSession
     ) -> Report:
         """Another user's report is "not found", so IDs cannot be probed."""
-        report = await self.report_repo.get_by_id(report_id, session)
+        report = await self.report_repo.get_by_uuid(report_id, session)
         if not report or report.user_id != user_id:
             raise NotFound("Report not found")
         return report

@@ -44,7 +44,7 @@ class CountedSearch(FakeSearch):
 
 async def totals(session_factory, job_id) -> tuple[Job, MonthlyUsage | None]:
     async with session_factory() as session:
-        job = await session.get(Job, job_id)
+        job = (await session.exec(select(Job).where(Job.uuid == job_id))).first()
         return job, await session.get(MonthlyUsage, this_month())
 
 

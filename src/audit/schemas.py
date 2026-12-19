@@ -6,7 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from src.audit.enums import AdminAction, UserAction
-from src.schemas import PageParams
+from src.schemas import PageParams, PublicId
 
 
 class AuditFilters(PageParams):
@@ -42,7 +42,7 @@ class AdminAuditFilters(AuditFilters):
 class AuditEntryRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    id: UUID
+    id: PublicId
     actor_id: UUID | None
     actor_email: str | None
     action: str

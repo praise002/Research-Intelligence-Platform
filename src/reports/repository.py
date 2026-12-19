@@ -32,11 +32,13 @@ class ReportRepository(BaseRepository[Report]):
     def __init__(self) -> None:
         super().__init__(Report)
 
-    async def get_by_id(self, id: uuid.UUID, session: AsyncSession) -> Report | None:
+    async def get_by_uuid(
+        self, public_id: uuid.UUID, session: AsyncSession
+    ) -> Report | None:
         """Loads competitor and feedback too: lazy loading fails under async."""
         result = await session.exec(
             select(Report)
-            .where(Report.id == id)
+            .where(Report.uuid == public_id)
             .options(
                 selectinload(Report.competitor),  # type: ignore[arg-type]
                 selectinload(Report.feedback),  # type: ignore[arg-type]
@@ -69,12 +71,12 @@ class ReportRepository(BaseRepository[Report]):
         return result.one()
 
     async def get_for_review(
-        self, id: uuid.UUID, session: AsyncSession
+        self, public_id: uuid.UUID, session: AsyncSession
     ) -> Report | None:
         """The report in full, only if it is one to review."""
         result = await session.exec(
             select(Report)
-            .where(Report.id == id, _needs_review())
+            .where(Report.uuid == public_id, _needs_review())
             .options(
                 selectinload(Report.competitor),  # type: ignore[arg-type]
                 selectinload(Report.feedback),  # type: ignore[arg-type]
@@ -83,7 +85,7 @@ class ReportRepository(BaseRepository[Report]):
         return result.first()
 
     async def latest_content(
-        self, competitor_id: uuid.UUID, session: AsyncSession
+        self, competitor_id: int, session: AsyncSession
     ) -> str | None:
         """The text of the competitor's newest report."""
         result = await session.exec(
@@ -94,14 +96,14 @@ class ReportRepository(BaseRepository[Report]):
         )
         return result.first()
 
-    async def lock(self, id: uuid.UUID, session: AsyncSession) -> Report | None:
+    async def lock(self, public_id: uuid.UUID, session: AsyncSession) -> Report | None:
         """
         Held until the transaction ends, so two deliveries take turns. Loads
         the owner and competitor, whom the email names.
         """
         result = await session.exec(
             select(Report)
-            .where(Report.id == id)
+            .where(Report.uuid == public_id)
             .options(
                 selectinload(Report.user),  # type: ignore[arg-type]
                 selectinload(Report.competitor),  # type: ignore[arg-type]
@@ -112,7 +114,7 @@ class ReportRepository(BaseRepository[Report]):
         return result.first()
 
     async def get_unsent_by_job(
-        self, job_id: uuid.UUID, session: AsyncSession
+        self, job_id: int, session: AsyncSession
     ) -> Report | None:
         """The job's report, if it is to be emailed and has not been tried yet."""
         result = await session.exec(
@@ -136,7 +138,7 @@ class ReportRepository(BaseRepository[Report]):
         sending, oldest first.
         """
         result = await session.exec(
-            select(Report.id, Report.delivery_attempts)
+            select(Report.uuid, Report.delivery_attempts)
             .where(
                 Report.email_pending,
                 Report.created_at < created_before,  # type: ignore[operator]
@@ -152,7 +154,7 @@ class ReportRepository(BaseRepository[Report]):
 
     async def list_by_user(
         self,
-        user_id: uuid.UUID,
+        user_id: int,
         query: str | None,
         limit: int,
         offset: int,
@@ -173,7 +175,7 @@ class ReportRepository(BaseRepository[Report]):
         return list(result.all())
 
     async def count_by_user(
-        self, user_id: uuid.UUID, query: str | None, session: AsyncSession
+        self, user_id: int, query: str | None, session: AsyncSession
     ) -> int:
         result = await session.exec(
             select(func.count())
@@ -183,7 +185,7 @@ class ReportRepository(BaseRepository[Report]):
         return result.one()
 
     def _owned_and_matching(
-        self, user_id: uuid.UUID, query: str | None
+        self, user_id: int, query: str | None
     ) -> list[ColumnElement[bool]]:
         """`query` reads as in a web search: words, "phrases", `or` and `-word`."""
         conditions = [Report.user_id == user_id]

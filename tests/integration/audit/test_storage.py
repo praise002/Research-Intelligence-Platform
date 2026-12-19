@@ -98,7 +98,7 @@ async def test_erasing_an_account_blanks_its_email(
     from src.privacy.retention import RetentionService
     from src.privacy.service import AccountService
 
-    user_id = current_user.id
+    user_id, public_id = current_user.id, current_user.uuid
     redis = RedisService(redis_client)
     await record_user_action(db_session, user_id, UserAction.login)
     await AccountService().request_deletion(user_id, redis, db_session)
@@ -108,6 +108,6 @@ async def test_erasing_an_account_blanks_its_email(
 
     rows = await entries()
     assert [(row.action, row.actor_id, row.actor_email) for row in rows] == [
-        ("auth.login", user_id, None),
-        ("privacy.deletion_requested", user_id, None),
+        ("auth.login", public_id, None),
+        ("privacy.deletion_requested", public_id, None),
     ]

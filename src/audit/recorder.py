@@ -3,7 +3,6 @@ Writes audit rows. Call these inside the action's own transaction, before it
 commits, and only when something happens: a rolled-back action leaves no row.
 """
 
-import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass
 
@@ -34,14 +33,14 @@ def _target(target: SQLModel | None, changed_fields: Iterable[str]) -> dict:
         raise ValueError(f"Not columns of the target: {sorted(unknown)}")
     return {
         "target_type": target.__tablename__ if target is not None else None,
-        "target_id": target.id if target is not None else None,
+        "target_id": target.uuid if target is not None else None,
         "changed_fields": fields,
     }
 
 
 async def record_user_action(
     session: AsyncSession,
-    user_id: uuid.UUID,
+    user_id: int,
     action: UserAction,
     target: SQLModel | None = None,
     changed_fields: Iterable[str] = (),
@@ -54,7 +53,7 @@ async def record_user_action(
 
 async def record_admin_action(
     session: AsyncSession,
-    admin_id: uuid.UUID | None,
+    admin_id: int | None,
     action: AdminAction,
     client: ClientInfo = NO_CLIENT,
     target: SQLModel | None = None,

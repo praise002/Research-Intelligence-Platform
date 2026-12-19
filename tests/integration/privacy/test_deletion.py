@@ -84,8 +84,8 @@ async def test_delete_account_disables_it_and_stops_its_work(
     signed_in: AsyncClient, google_user, seed, session_factory, redis, redis_client
 ):
     mine = await seed(google_user)
-    user_id = google_user.id
-    await redis.start_session(f"user:{user_id}", "sid-1", "jti-1", 600)
+    user_id, google_user_uuid = google_user.id, google_user.uuid
+    await redis.start_session(f"user:{google_user_uuid}", "sid-1", "jti-1", 600)
 
     response = await signed_in.delete(URL)
 
@@ -95,7 +95,7 @@ async def test_delete_account_disables_it_and_stops_its_work(
     assert datetime.fromisoformat(data["erase_after"]) == requested + GRACE
     user = await get(session_factory, User, user_id)
     assert (user.is_active, user.deletion_requested_at) == (False, requested)
-    assert not await redis_client.exists(f"sessions:user:{user_id}")
+    assert not await redis_client.exists(f"sessions:user:{google_user_uuid}")
     schedule = await get(session_factory, Schedule, mine["schedule"].id)
     assert (schedule.status, schedule.next_run_at) == (ScheduleStatus.paused, None)
     waiting = await get(session_factory, Job, mine["waiting"].id)
@@ -147,10 +147,10 @@ async def test_run_after_thirty_days_leaves_no_data_of_the_user(
     redis_client,
 ):
     await seed(google_user)
-    user_id = google_user.id
+    google_user_uuid = google_user.uuid
     await signed_in.delete(URL)
-    await redis_client.set(f"rate_limit:research:{user_id}", 1)
-    await redis.start_session(f"user:{user_id}", "late", "late", 600)
+    await redis_client.set(f"rate_limit:research:{google_user_uuid}", 1)
+    await redis.start_session(f"user:{google_user_uuid}", "late", "late", 600)
 
     await clean(datetime.now(UTC) + GRACE + timedelta(minutes=1))
 
@@ -160,7 +160,7 @@ async def test_run_after_thirty_days_leaves_no_data_of_the_user(
         if table not in NO_USER_DATA
     }
     assert remaining == dict.fromkeys(remaining, 0)
-    assert await redis_client.keys(f"*{user_id}*") == []
+    assert await redis_client.keys(f"*{google_user_uuid}*") == []
 
 
 async def test_run_erases_only_the_account_that_asked(

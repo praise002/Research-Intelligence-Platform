@@ -48,7 +48,7 @@ async def job_total(client: AsyncClient) -> int:
 async def test_trigger_owned_competitor_returns_pending_job(
     auth_client: AsyncClient, competitor
 ):
-    response = await trigger(auth_client, competitor.id)
+    response = await trigger(auth_client, competitor.uuid)
 
     assert response.status_code == 202
     body = response.json()
@@ -56,7 +56,7 @@ async def test_trigger_owned_competitor_returns_pending_job(
     assert body["data"]["status"] == "pending"
 
     job = (await auth_client.get(f"{JOBS}/{body['data']['job_id']}")).json()["data"]
-    assert job["competitor_id"] == str(competitor.id)
+    assert job["competitor_id"] == str(competitor.uuid)
     assert job["job_type"] == "on_demand"
     assert job["status"] == "pending"
     assert job["created_at"]
@@ -75,7 +75,7 @@ async def test_trigger_competitor_not_owned_returns_404_and_costs_nothing(
 ):
     competitor_id = uuid.uuid4()
     if owned_by_another:
-        competitor_id = (await make_competitor(db_session, other_user.id)).id
+        competitor_id = (await make_competitor(db_session, other_user.id)).uuid
 
     response = await trigger(auth_client, competitor_id)
 
@@ -89,9 +89,9 @@ async def test_trigger_after_daily_limit_returns_429(
     auth_client: AsyncClient, competitor, redis_client, current_user
 ):
     for _ in range(settings.FREE_RUNS_PER_DAY):
-        assert (await trigger(auth_client, competitor.id)).status_code == 202
+        assert (await trigger(auth_client, competitor.uuid)).status_code == 202
 
-    response = await trigger(auth_client, competitor.id)
+    response = await trigger(auth_client, competitor.uuid)
 
     assert response.status_code == 429
     assert response.json() == {
@@ -100,7 +100,7 @@ async def test_trigger_after_daily_limit_returns_429(
         "err_code": "rate_limit_exceeded",
     }
     assert await job_total(auth_client) == settings.FREE_RUNS_PER_DAY
-    ttl = await redis_client.ttl(f"rate_limit:research:{current_user.id}")
+    ttl = await redis_client.ttl(f"rate_limit:research:{current_user.uuid}")
     assert 0 < ttl <= 86_400
 
 
@@ -111,7 +111,7 @@ async def test_trigger_concurrent_calls_stop_at_daily_limit(
     limit = settings.FREE_RUNS_PER_DAY
 
     responses = await asyncio.gather(
-        *(trigger(committing_client, competitor.id) for _ in range(limit + 5))
+        *(trigger(committing_client, competitor.uuid) for _ in range(limit + 5))
     )
 
     codes = sorted(r.status_code for r in responses)
@@ -127,7 +127,7 @@ async def test_trigger_when_limit_cannot_be_checked_creates_no_job(
 
     with monkeypatch.context() as patch:
         patch.setattr(redis_client, "pipeline", unavailable)
-        response = await trigger(auth_client, competitor.id)
+        response = await trigger(auth_client, competitor.uuid)
 
     assert response.status_code == 500
     assert response.json()["err_code"] == "service_error"
@@ -157,7 +157,7 @@ async def test_list_jobs_returns_only_own_newest_first(
 
     assert response.status_code == 200
     assert response.json()["meta"] == {"total": 2, "limit": 1, "offset": 0}
-    assert [job["id"] for job in response.json()["data"]] == [str(newer.id)]
-    missing = await auth_client.get(f"{JOBS}/{hidden.id}")
+    assert [job["id"] for job in response.json()["data"]] == [str(newer.uuid)]
+    missing = await auth_client.get(f"{JOBS}/{hidden.uuid}")
     assert missing.status_code == 404
     assert missing.json()["err_code"] == "not_found"

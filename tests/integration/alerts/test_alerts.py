@@ -51,7 +51,7 @@ def save_alert(db_session: AsyncSession):
 
 
 async def test_list_alerts_returns_own_newest_first(
-    auth_client: AsyncClient, current_user, other_user, save_alert
+    db_session, auth_client: AsyncClient, current_user, other_user, save_alert
 ):
     old = await save_alert(current_user, age=60)
     new = await save_alert(current_user)
@@ -62,7 +62,7 @@ async def test_list_alerts_returns_own_newest_first(
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == "success"
-    assert [item["id"] for item in body["data"]] == [str(new.id), str(old.id)]
+    assert [item["id"] for item in body["data"]] == [str(new.uuid), str(old.uuid)]
     assert body["meta"] == {"total": 2, "limit": 20, "offset": 0}
     first = body["data"][0]
     assert set(first) == {
@@ -75,7 +75,9 @@ async def test_list_alerts_returns_own_newest_first(
         "competitor",
     }
     assert first["signal_type"] == "pricing"
-    assert first["competitor"]["id"] == str(new.competitor_id)
+    assert first["competitor"]["id"] == str(
+        (await db_session.get(Competitor, new.competitor_id)).uuid
+    )
 
 
 async def test_list_alerts_pages_through_every_alert_once(
@@ -91,7 +93,7 @@ async def test_list_alerts_pages_through_every_alert_once(
         assert body["meta"] == {"total": 5, "limit": 2, "offset": offset}
         seen += [item["id"] for item in body["data"]]
 
-    assert seen == [str(alert.id) for alert in saved]
+    assert seen == [str(alert.uuid) for alert in saved]
 
 
 async def test_list_alerts_without_alerts_is_empty(auth_client: AsyncClient):
@@ -126,18 +128,20 @@ async def test_list_alerts_shortens_long_content(
 
 
 async def test_get_alert_own_returns_it_in_full(
-    auth_client: AsyncClient, current_user, save_alert
+    db_session, auth_client: AsyncClient, current_user, save_alert
 ):
     alert = await save_alert(current_user, content="y" * 300)
 
-    response = await auth_client.get(f"{URL}/{alert.id}")
+    response = await auth_client.get(f"{URL}/{alert.uuid}")
 
     assert response.status_code == 200
     data = response.json()["data"]
     assert data["content"] == "y" * 300
     assert data["source_url"] == SOURCE
     assert data["delivered_at"] is None
-    assert data["competitor"]["id"] == str(alert.competitor_id)
+    assert data["competitor"]["id"] == str(
+        (await db_session.get(Competitor, alert.competitor_id)).uuid
+    )
     # How delivery is going is internal.
     assert "email_pending" not in data and "delivery_attempts" not in data
 
@@ -148,7 +152,7 @@ async def test_get_alert_not_own_returns_404(
 ):
     alert_id = uuid.uuid4()
     if owned_by_another:
-        alert_id = (await save_alert(other_user)).id
+        alert_id = (await save_alert(other_user)).uuid
 
     response = await auth_client.get(f"{URL}/{alert_id}")
 

@@ -26,10 +26,28 @@ UNFINISHED = (JobStatus.pending, JobStatus.running)
 class AccountRepository:
     """Everything one user has."""
 
-    async def get_user(self, user_id: uuid.UUID, session: AsyncSession) -> User | None:
+    async def get_user(self, user_id: int, session: AsyncSession) -> User | None:
         return await session.get(User, user_id)
 
-    async def lock_user(self, user_id: uuid.UUID, session: AsyncSession) -> User | None:
+    async def get_user_by_uuid(
+        self, public_id: uuid.UUID, session: AsyncSession
+    ) -> User | None:
+        result = await session.exec(select(User).where(User.uuid == public_id))
+        return result.first()
+
+    async def lock_user_by_uuid(
+        self, public_id: uuid.UUID, session: AsyncSession
+    ) -> User | None:
+        """As `lock_user`, for a request that names the account."""
+        result = await session.exec(
+            select(User)
+            .where(User.uuid == public_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return result.first()
+
+    async def lock_user(self, user_id: int, session: AsyncSession) -> User | None:
         """Held until the transaction ends: deleting and restoring take turns."""
         result = await session.exec(
             select(User)
@@ -40,7 +58,7 @@ class AccountRepository:
         return result.first()
 
     async def list_competitors(
-        self, user_id: uuid.UUID, session: AsyncSession
+        self, user_id: int, session: AsyncSession
     ) -> list[Competitor]:
         result = await session.exec(
             select(Competitor)
@@ -51,12 +69,12 @@ class AccountRepository:
         return list(result.all())
 
     async def get_schedule(
-        self, user_id: uuid.UUID, session: AsyncSession
+        self, user_id: int, session: AsyncSession
     ) -> Schedule | None:
         result = await session.exec(select(Schedule).where(Schedule.user_id == user_id))
         return result.first()
 
-    async def list_jobs(self, user_id: uuid.UUID, session: AsyncSession) -> list[Job]:
+    async def list_jobs(self, user_id: int, session: AsyncSession) -> list[Job]:
         result = await session.exec(
             select(Job)
             .where(Job.user_id == user_id)
@@ -64,9 +82,7 @@ class AccountRepository:
         )
         return list(result.all())
 
-    async def list_reports(
-        self, user_id: uuid.UUID, session: AsyncSession
-    ) -> list[Report]:
+    async def list_reports(self, user_id: int, session: AsyncSession) -> list[Report]:
         result = await session.exec(
             select(Report)
             .where(Report.user_id == user_id)
@@ -78,9 +94,7 @@ class AccountRepository:
         )
         return list(result.all())
 
-    async def list_alerts(
-        self, user_id: uuid.UUID, session: AsyncSession
-    ) -> list[Alert]:
+    async def list_alerts(self, user_id: int, session: AsyncSession) -> list[Alert]:
         result = await session.exec(
             select(Alert)
             .where(Alert.user_id == user_id)
@@ -90,7 +104,7 @@ class AccountRepository:
         return list(result.all())
 
     async def stop_work(
-        self, user_id: uuid.UUID, now: datetime, session: AsyncSession
+        self, user_id: int, now: datetime, session: AsyncSession
     ) -> None:
         """
         Pauses the schedule, cancels unfinished jobs and gives up unsent emails.
@@ -120,9 +134,10 @@ class AccountRepository:
 
     async def list_due_for_erasure(
         self, requested_before: datetime, session: AsyncSession
-    ) -> list[uuid.UUID]:
+    ) -> list[tuple[int, uuid.UUID]]:
+        """(id, uuid) of the accounts whose grace period is over."""
         result = await session.exec(
-            select(User.id).where(
+            select(User.id, User.uuid).where(
                 col(User.is_active).is_(False),
                 col(User.deletion_requested_at) <= requested_before,
             )
@@ -134,13 +149,13 @@ class AccountRepository:
         The user and, by the database's cascades, everything they own. Cached
         searches and vectors have no foreign key, so they go first.
         """
-        competitors = select(cast(Competitor.id, String)).where(
+        competitors = select(cast(Competitor.uuid, String)).where(
             Competitor.user_id == user.id
         )
         await session.exec(
             delete(QueryCacheEntry).where(col(QueryCacheEntry.scope).in_(competitors))
         )
-        jobs = select(Job.id).where(Job.user_id == user.id)
+        jobs = select(Job.uuid).where(Job.user_id == user.id)
         await session.exec(
             delete(SourceEmbedding).where(col(SourceEmbedding.run_id).in_(jobs))
         )

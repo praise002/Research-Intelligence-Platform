@@ -1,9 +1,9 @@
-import uuid
 from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from src.auth.enums import UserPlan
+from src.schemas import PublicId
 
 
 class ProfileUpdate(BaseModel):
@@ -22,7 +22,7 @@ class ProfileUpdate(BaseModel):
 
 
 class ProfileResponse(BaseModel):
-    id: uuid.UUID
+    id: PublicId
     first_name: str
     last_name: str
     email: EmailStr

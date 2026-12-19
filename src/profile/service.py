@@ -1,5 +1,3 @@
-import uuid
-
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.audit.enums import UserAction
@@ -14,7 +12,7 @@ class ProfileService:
     def __init__(self, repo: ProfileRepository | None = None) -> None:
         self.repo = repo or ProfileRepository()
 
-    async def get_profile(self, user_id: uuid.UUID, session: AsyncSession) -> User:
+    async def get_profile(self, user_id: int, session: AsyncSession) -> User:
         """Fails only if the user was deleted between authentication and here."""
         user = await self.repo.get_by_id(user_id, session)
         if not user:

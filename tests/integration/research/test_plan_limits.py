@@ -40,7 +40,7 @@ async def seed(db_session, user, count: int) -> list[uuid.UUID]:
     ]
     db_session.add_all(rows)
     await db_session.commit()
-    return [row.id for row in rows]
+    return [row.uuid for row in rows]
 
 
 async def usage(client: AsyncClient) -> dict:
@@ -58,7 +58,7 @@ async def test_free_cap_on_competitors_and_more_when_paid(
     assert refused.status_code == 409
     assert refused.json()["err_code"] == "competitor_limit_reached"
 
-    url = f"/api/v1/admin/users/{current_user.id}/plan"
+    url = f"/api/v1/admin/users/{current_user.uuid}/plan"
     changed = await admin_client.put(url, json={"plan": "paid"})
 
     assert changed.json()["data"]["plan"] == "paid"
@@ -167,10 +167,10 @@ async def test_an_admin_reset_lets_the_user_run_again(
 ):
     [competitor_id] = await seed(db_session, current_user, 1)
     body = {"competitor_id": str(competitor_id)}
-    await redis_client.set(f"rate_limit:research:{current_user.id}", 5, ex=600)
+    await redis_client.set(f"rate_limit:research:{current_user.uuid}", 5, ex=600)
     assert (await auth_client.post(TRIGGER, json=body)).status_code == 429
 
-    url = f"/api/v1/admin/users/{current_user.id}/reset-runs"
+    url = f"/api/v1/admin/users/{current_user.uuid}/reset-runs"
     assert (await admin_client.post(url)).status_code == 200
 
     assert (await auth_client.post(TRIGGER, json=body)).status_code == 202
@@ -181,7 +181,7 @@ async def test_an_admin_reset_lets_the_user_run_again(
 async def test_plan_change_is_recorded_once(
     admin_client: AsyncClient, current_user, db_session
 ):
-    url = f"/api/v1/admin/users/{current_user.id}/plan"
+    url = f"/api/v1/admin/users/{current_user.uuid}/plan"
 
     same = await admin_client.put(url, json={"plan": "free"})
     await admin_client.put(url, json={"plan": "paid"})
@@ -203,7 +203,7 @@ async def test_a_user_token_cannot_change_limits(
 
     response = await client.request(
         method,
-        f"/api/v1/admin/users/{current_user.id}/{path}",
+        f"/api/v1/admin/users/{current_user.uuid}/{path}",
         headers=headers,
         json={"plan": "paid"},
     )

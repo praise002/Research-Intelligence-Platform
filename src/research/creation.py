@@ -44,10 +44,10 @@ async def add_job(
     # Joins the request that asked for the job, if any, to the job's ID.
     log.info(
         "research.job.created",
-        correlation_id=str(job.id),
+        correlation_id=str(job.uuid),
         job_type=str(job.job_type),
     )
-    state = initial_state(competitor, job.id, trigger_source)
+    state = initial_state(competitor, job.uuid, trigger_source)
     state.update(scan_context or {})  # type: ignore[typeddict-item]
     is_scan = trigger_source == TriggerSource.alert
     checkpoint = JobCheckpoint(

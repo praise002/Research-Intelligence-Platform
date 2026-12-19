@@ -23,5 +23,5 @@ class ReportDeliveryService(EmailDeliveryService):
             record.user.email,
             record.competitor.name,
             record.content,
-            idempotency_key=f"report-{record.id}",
+            idempotency_key=f"report-{record.uuid}",
         )

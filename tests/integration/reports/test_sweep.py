@@ -47,7 +47,7 @@ async def test_queue_stranded_queues_an_old_unsent_report(
 
     await sweep()
 
-    assert queued(job_queue) == [str(report.id)]
+    assert queued(job_queue) == [str(report.uuid)]
 
 
 @pytest.mark.parametrize(
@@ -82,8 +82,8 @@ async def test_queue_stranded_takes_up_a_delivery_that_died(
     await db_session.commit()
 
     await sweep()
-    assert queued(job_queue) == [str(report.id)]
-    await ReportDeliveryService().deliver(report.id, session_factory)
+    assert queued(job_queue) == [str(report.uuid)]
+    await ReportDeliveryService().deliver(report.uuid, session_factory)
 
     assert len(outbox.messages) == 1
 
@@ -106,9 +106,9 @@ async def test_queue_stranded_sends_a_report_whose_job_could_not_queue_it(
     await db_session.commit()
 
     await sweep()
-    await ReportDeliveryService().deliver(saved.id, session_factory)
+    await ReportDeliveryService().deliver(saved.uuid, session_factory)
 
-    assert queued(job_queue) == [str(saved.id)]
+    assert queued(job_queue) == [str(saved.uuid)]
     assert len(outbox.messages) == 1
 
 
@@ -122,7 +122,7 @@ async def test_queue_stranded_ignores_a_finished_delivery(
         outbox.error = ConnectionError("mail server down")
     for _ in range(settings.JOB_STEP_ATTEMPTS):
         try:
-            await ReportDeliveryService().deliver(report.id, session_factory)
+            await ReportDeliveryService().deliver(report.uuid, session_factory)
         except JobStepFailed:
             pass
 
@@ -143,7 +143,7 @@ async def test_queue_stranded_when_the_queue_is_down_waits_for_the_next_sweep(
     job_queue.error = None
     await sweep()
 
-    assert queued(job_queue) == [str(report.id)]
+    assert queued(job_queue) == [str(report.uuid)]
 
 
 async def test_deliver_report_that_is_not_to_be_emailed_sends_nothing(
@@ -151,7 +151,7 @@ async def test_deliver_report_that_is_not_to_be_emailed_sends_nothing(
 ):
     report = await save_report(current_user, email_pending=False)
 
-    await ReportDeliveryService().deliver(report.id, session_factory)
+    await ReportDeliveryService().deliver(report.uuid, session_factory)
 
     assert outbox.messages == []
 

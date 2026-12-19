@@ -5,7 +5,7 @@ A delivery that fails is repeated, JOB_STEP_ATTEMPTS times in all. A sent email
 is never sent again, and the record is kept whatever happens to it. A regular
 sweep queues the records whose message was lost.
 
-A record has `job_id`, `email_pending`, `delivery_attempts`,
+A record has `job_uuid`, `email_pending`, `delivery_attempts`,
 `delivery_lease_until` and `delivered_at`; its repository has `lock`, `list_stranded` and `update`.
 """
 
@@ -140,7 +140,7 @@ class EmailDeliveryService(ABC):
             raise JobStepBusy(retry_after=math.ceil(wait))
         if record.delivery_attempts >= settings.JOB_STEP_ATTEMPTS:
             # The last attempt ended without a word, as a killed process does.
-            with correlated(record.job_id):
+            with correlated(record.job_uuid):
                 log.error(
                     f"{self.kind}.delivery.abandoned",
                     **{f"{self.kind}_id": str(record_id)},
@@ -152,7 +152,7 @@ class EmailDeliveryService(ABC):
         email = Email(
             send=self.compose(record),
             attempt=record.delivery_attempts + 1,
-            job_id=record.job_id,
+            job_id=record.job_uuid,
         )
         await self.repo.update(
             record,

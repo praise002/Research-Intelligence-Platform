@@ -1,6 +1,5 @@
 """A user's rights over their data (R-OPS-7): export it and delete it."""
 
-import uuid
 from datetime import UTC, datetime
 
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -27,7 +26,7 @@ class AccountService:
     def __init__(self, repo: AccountRepository | None = None) -> None:
         self.repo = repo or AccountRepository()
 
-    async def export(self, user_id: uuid.UUID, session: AsyncSession) -> AccountExport:
+    async def export(self, user_id: int, session: AsyncSession) -> AccountExport:
         user = await self.repo.get_user(user_id, session)
         if user is None:
             raise NotFound("Profile not found")
@@ -50,7 +49,7 @@ class AccountService:
         return data
 
     async def request_deletion(
-        self, user_id: uuid.UUID, redis: RedisService, session: AsyncSession
+        self, user_id: int, redis: RedisService, session: AsyncSession
     ) -> DeletionRead:
         """
         Disables the account and stops its work at once; retention erases it
@@ -66,6 +65,6 @@ class AccountService:
         await self.repo.stop_work(user_id, now, session)
         await record_user_action(session, user_id, UserAction.deletion_requested, user)
         await session.commit()
-        await AuthService().revoke_all_tokens(str(user_id), redis)
-        log.info("privacy.deletion.requested", user_id=str(user_id))
+        await AuthService().revoke_all_tokens(str(user.uuid), redis)
+        log.info("privacy.deletion.requested", user_id=str(user.uuid))
         return DeletionRead(deletion_requested_at=now, erase_after=erase_after(now))

@@ -53,7 +53,8 @@ ClientsFactory = Callable[[], AbstractAsyncContextManager[ResearchClients]]
 class Claim:
     """The right to run one step."""
 
-    job_id: uuid.UUID
+    job_id: uuid.UUID  # as messages and logs name it
+    job_pk: int
     sequence: int
     step: ResearchStep
     state: dict
@@ -176,8 +177,11 @@ class ResearchStepService:
         self, job_id: uuid.UUID, sequence: int, session: AsyncSession
     ) -> tuple[Claim | None, int | None]:
         """(the step to run, if any; a step number whose message must be sent)."""
-        checkpoint = await self.checkpoint_repo.lock(job_id, session)
-        if checkpoint is None:  # finished, or deleted with its competitor
+        job_pk = await self.job_repo.pk_of(job_id, session)
+        if job_pk is None:  # deleted with its competitor
+            return None, None
+        checkpoint = await self.checkpoint_repo.lock(job_pk, session)
+        if checkpoint is None:  # finished
             return None, None
         if sequence != checkpoint.sequence:
             # The step before this one is done but the next was never queued.
@@ -188,7 +192,7 @@ class ResearchStepService:
         if checkpoint.lease_until and checkpoint.lease_until > now:
             wait = (checkpoint.lease_until - now).total_seconds()
             raise JobStepBusy(retry_after=math.ceil(wait))
-        job = await self.job_repo.get_by_id(job_id, session)
+        job = await self.job_repo.get_by_id(job_pk, session)
         if checkpoint.attempts >= settings.JOB_STEP_ATTEMPTS:
             # Every attempt ended without a word, as a killed process does.
             await self._fail(job, checkpoint, session)
@@ -207,6 +211,7 @@ class ResearchStepService:
         checkpoint.published = True  # evidently
         claim = Claim(
             job_id=job_id,
+            job_pk=job_pk,
             sequence=sequence,
             step=ResearchStep(checkpoint.step),
             state=checkpoint.state,
@@ -233,7 +238,9 @@ class ResearchStepService:
             return
         try:
             async with session_factory() as session:
-                await self.job_repo.add_usage(job_id, usage, session)
+                job_pk = await self.job_repo.pk_of(job_id, session)
+                if job_pk is not None:
+                    await self.job_repo.add_usage(job_pk, usage, session)
                 month = month_of(datetime.now(UTC))
                 await self.usage_repo.add(month, usage, session)
                 await session.commit()
@@ -247,7 +254,7 @@ class ResearchStepService:
 
     async def _owned(self, claim: Claim, session: AsyncSession) -> JobCheckpoint | None:
         """The checkpoint, unless another delivery has taken the step over."""
-        checkpoint = await self.checkpoint_repo.lock(claim.job_id, session)
+        checkpoint = await self.checkpoint_repo.lock(claim.job_pk, session)
         if checkpoint is None or checkpoint.lease_token != claim.token:
             return None
         return checkpoint
@@ -273,7 +280,7 @@ class ResearchStepService:
             checkpoint.lease_until = None
             session.add(checkpoint)
         else:
-            job = await self.job_repo.get_by_id(claim.job_id, session)
+            job = await self.job_repo.get_by_id(claim.job_pk, session)
             final = state_to_json(state)
             if claim.step == ResearchStep.scan:
                 await self._save_alerts(job, final, session)
@@ -341,7 +348,7 @@ class ResearchStepService:
         if checkpoint is None:
             return
         if final:
-            job = await self.job_repo.get_by_id(claim.job_id, session)
+            job = await self.job_repo.get_by_id(claim.job_pk, session)
             await self._fail(job, checkpoint, session)
         else:
             checkpoint.lease_token = None
@@ -372,7 +379,9 @@ class ResearchStepService:
             # Delivering the current message again sends this one.
             raise JobStepFailed() from exc
         async with session_factory() as session:
-            await self.checkpoint_repo.mark_published(job_id, sequence, session)
+            job_pk = await self.job_repo.pk_of(job_id, session)
+            if job_pk is not None:
+                await self.checkpoint_repo.mark_published(job_pk, sequence, session)
             await session.commit()
 
     async def _queue_delivery(
@@ -380,13 +389,16 @@ class ResearchStepService:
     ) -> None:
         """Ask for the job's report or alerts to be emailed, if not yet tried."""
         async with session_factory() as session:
-            report = await self.report_repo.get_unsent_by_job(job_id, session)
-            alert_ids = await self.alert_repo.list_unsent_by_job(job_id, session)
+            job_pk = await self.job_repo.pk_of(job_id, session)
+            if job_pk is None:
+                return
+            report = await self.report_repo.get_unsent_by_job(job_pk, session)
+            alert_ids = await self.alert_repo.list_unsent_by_job(job_pk, session)
         messages = [
             (JobTask.alert_delivery, "alert_id", alert_id) for alert_id in alert_ids
         ]
         if report is not None:
-            messages.append((JobTask.report_delivery, "report_id", report.id))
+            messages.append((JobTask.report_delivery, "report_id", report.uuid))
         for task, key, record_id in messages:
             try:
                 await queue.publish(

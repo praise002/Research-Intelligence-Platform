@@ -116,7 +116,7 @@ async def test_requesting_research_logs_the_request_id_with_the_job_id(
 
     response = await auth_client.post(
         "/api/v1/research/trigger",
-        json={"competitor_id": str(competitor.id)},
+        json={"competitor_id": str(competitor.uuid)},
         headers={"X-Request-ID": "request-42"},
     )
 

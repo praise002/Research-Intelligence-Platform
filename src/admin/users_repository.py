@@ -1,6 +1,5 @@
 """Data access for the admin's view of users and costs. Reads only."""
 
-import uuid
 from datetime import datetime
 
 from sqlalchemy import func
@@ -93,7 +92,7 @@ class AdminUserRepository:
     async def count_owned(
         self,
         model: type[Competitor] | type[Job] | type[Report],
-        user_id: uuid.UUID,
+        user_id: int,
         session: AsyncSession,
     ) -> int:
         result = await session.exec(
@@ -101,7 +100,7 @@ class AdminUserRepository:
         )
         return result.one()
 
-    async def job_cost(self, user_id: uuid.UUID, session: AsyncSession) -> float:
+    async def job_cost(self, user_id: int, session: AsyncSession) -> float:
         result = await session.exec(
             select(func.coalesce(func.sum(col(Job.cost_usd)), 0.0)).where(
                 Job.user_id == user_id
@@ -134,10 +133,10 @@ class AdminUserRepository:
     ) -> list[dict]:
         totals = [func.sum(getattr(Job, name)).label(name) for name in USAGE]
         result = await session.exec(
-            select(col(Job.user_id), col(User.email), *totals)  # type: ignore[call-overload]
+            select(col(User.uuid).label("user_id"), col(User.email), *totals)  # type: ignore[call-overload]
             .join(User, col(User.id) == col(Job.user_id))
             .where(*_month_jobs(start, end))
-            .group_by(col(Job.user_id), col(User.email))
+            .group_by(col(Job.user_id), col(User.uuid), col(User.email))
             .order_by(func.sum(col(Job.cost_usd)).desc(), col(Job.user_id))
             .limit(limit)
             .offset(offset)

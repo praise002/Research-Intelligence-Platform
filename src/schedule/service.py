@@ -1,6 +1,5 @@
 """Business logic for a user's research schedule."""
 
-import uuid
 from datetime import UTC, datetime, timedelta
 
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -31,13 +30,13 @@ class ScheduleService:
         self.job_repo = job_repo or JobRepository()
         self.checkpoint_repo = checkpoint_repo or JobCheckpointRepository()
 
-    async def get_schedule(self, user_id: uuid.UUID, session: AsyncSession) -> Schedule:
+    async def get_schedule(self, user_id: int, session: AsyncSession) -> Schedule:
         """A user who never saved one gets the paused default, unsaved (D36)."""
         schedule = await self.repo.get_by_user(user_id, session)
         return schedule or Schedule(user_id=user_id)
 
     async def update_schedule(
-        self, user_id: uuid.UUID, updates: ScheduleUpdate, session: AsyncSession
+        self, user_id: int, updates: ScheduleUpdate, session: AsyncSession
     ) -> Schedule:
         """
         Apply the fields sent, keeping the weekday consistent with the frequency.
@@ -69,7 +68,7 @@ class ScheduleService:
         await session.commit()
         return updated
 
-    async def _cancel_waiting(self, user_id: uuid.UUID, session: AsyncSession) -> None:
+    async def _cancel_waiting(self, user_id: int, session: AsyncSession) -> None:
         """Jobs already queued or running go on (D43)."""
         for checkpoint in await self.checkpoint_repo.lock_waiting(user_id, session):
             job = await self.job_repo.get_by_id(checkpoint.job_id, session)

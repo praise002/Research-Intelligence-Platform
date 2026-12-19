@@ -51,7 +51,7 @@ def save(db_session, competitor):
 
 async def kept(session_factory, model) -> set:
     async with session_factory() as session:
-        return set((await session.exec(select(model.id))).all())
+        return set((await session.exec(select(model.uuid))).all())
 
 
 async def test_run_removes_reports_older_than_twelve_months(
@@ -67,7 +67,7 @@ async def test_run_removes_reports_older_than_twelve_months(
 
     await clean()
 
-    assert await kept(session_factory, Report) == {on_the_line.id, recent.id}
+    assert await kept(session_factory, Report) == {on_the_line.uuid, recent.uuid}
     assert await kept(session_factory, Feedback) == set()
 
 
@@ -94,8 +94,8 @@ async def test_run_keeps_the_newest_report_of_each_competitor(
 
     await clean()
 
-    assert await kept(session_factory, Report) == {newest.id, only.id}
-    assert older.id not in await kept(session_factory, Report)
+    assert await kept(session_factory, Report) == {newest.uuid, only.uuid}
+    assert older.uuid not in await kept(session_factory, Report)
 
 
 async def test_run_removes_alerts_older_than_twelve_months(
@@ -109,7 +109,7 @@ async def test_run_removes_alerts_older_than_twelve_months(
 
     await clean()
 
-    assert await kept(session_factory, Alert) == {recent.id}
+    assert await kept(session_factory, Alert) == {recent.uuid}
 
 
 async def test_run_removes_finished_jobs_after_ninety_days(
@@ -138,7 +138,7 @@ async def test_run_removes_finished_jobs_after_ninety_days(
 
     await clean()
 
-    assert await kept(session_factory, Job) == {job.id for job in stay}
+    assert await kept(session_factory, Job) == {job.uuid for job in stay}
     async with session_factory() as session:
         assert (await session.get(Report, report.id)).job_id is None
 
@@ -152,7 +152,7 @@ async def test_run_twice_changes_nothing_more(save, clean, session_factory):
     await clean()
     await clean()
 
-    assert await kept(session_factory, Report) == {recent.id}
+    assert await kept(session_factory, Report) == {recent.uuid}
 
 
 @pytest.mark.parametrize(
@@ -181,7 +181,7 @@ async def test_dispatched_retention_task_cleans(
 
     await build_dispatcher(redis_client, job_queue).run(task, MESSAGES[task]())
 
-    assert await kept(session_factory, Report) == {recent.id}
+    assert await kept(session_factory, Report) == {recent.uuid}
 
 
 async def test_retention_call_without_signature_is_401(client: AsyncClient):

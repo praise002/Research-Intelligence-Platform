@@ -69,9 +69,9 @@ async def test_completed_job_leads_to_one_report_and_one_email(
     await worker.drain(times_each=2)
     _, _, [saved] = await load(session_factory, job_id)
     for _, payload, _ in delivery_messages(job_queue):
-        assert payload == {"report_id": str(saved.id)}
-        await deliver(saved.id)
-        await deliver(saved.id)
+        assert payload == {"report_id": str(saved.uuid)}
+        await deliver(saved.uuid)
+        await deliver(saved.uuid)
 
     _, _, reports = await load(session_factory, job_id)
     assert len(reports) == 1
@@ -104,8 +104,8 @@ async def test_run_step_unqueued_delivery_is_queued_by_the_next_delivery(
     assert delivery_messages(job_queue) == [
         (
             "report-delivery",
-            {"report_id": str(saved.id)},
-            f"delivery-{saved.id}",
+            {"report_id": str(saved.uuid)},
+            f"delivery-{saved.uuid}",
         )
     ]
 
@@ -113,7 +113,7 @@ async def test_run_step_unqueued_delivery_is_queued_by_the_next_delivery(
 async def test_deliver_sends_warnings_without_the_score(
     report, deliver, session_factory, outbox
 ):
-    await deliver(report.id)
+    await deliver(report.uuid)
 
     [message] = outbox.messages
     assert "Only two sources were found." in message.body
@@ -136,7 +136,7 @@ async def test_deliver_escapes_fetched_text(current_user, save_report, deliver, 
         ),
     )
 
-    await deliver(hostile.id)
+    await deliver(hostile.uuid)
 
     body = outbox.messages[0].body
     assert "<script" not in body
@@ -154,7 +154,7 @@ async def test_deliver_escapes_the_competitor_name(report, db_session, deliver, 
     row.name = "<b>Evil</b>\r\nBcc: x@example.com"
     await db_session.commit()
 
-    await deliver(report.id)
+    await deliver(report.uuid)
 
     message = outbox.messages[0]
     assert "\n" not in message.subject and "\r" not in message.subject
@@ -173,7 +173,7 @@ async def test_deliver_name_with_a_control_character_is_sent(
     row.name = f"Ri{character}val"
     await db_session.commit()
 
-    await deliver(report.id)
+    await deliver(report.uuid)
 
     [message] = outbox.messages
     assert message.subject == "New report: Rival"
@@ -189,7 +189,7 @@ async def test_deliver_name_like_the_body_marker_does_not_repeat_the_report(
     row.name = "REPORT_BODY_PLACEHOLDER"
     await db_session.commit()
 
-    await deliver(report.id)
+    await deliver(report.uuid)
 
     body = outbox.messages[0].body
     assert body.count("Prices rose.") == 1
@@ -202,14 +202,14 @@ async def test_deliver_failed_email_keeps_the_report_and_is_retried(
     outbox.error = ConnectionError("mail server down")
 
     with pytest.raises(JobStepFailed):
-        await deliver(report.id)
+        await deliver(report.uuid)
     saved = await read(session_factory, report.id)
     assert saved.content == CONTENT
     assert saved.delivered_at is None
     assert (saved.delivery_attempts, saved.delivery_lease_until) == (1, None)
 
     outbox.error = None
-    await deliver(report.id)
+    await deliver(report.uuid)
 
     assert len(outbox.messages) == 1
     assert (await read(session_factory, report.id)).delivered_at is not None
@@ -221,11 +221,11 @@ async def test_deliver_gives_up_after_its_attempts_and_keeps_the_report(
     outbox.error = ConnectionError("mail server down")
     for _ in range(settings.JOB_STEP_ATTEMPTS - 1):
         with pytest.raises(JobStepFailed):
-            await deliver(report.id)
+            await deliver(report.uuid)
 
-    await deliver(report.id)  # the last attempt is accepted
+    await deliver(report.uuid)  # the last attempt is accepted
     outbox.error = None
-    await deliver(report.id)  # a late delivery sends nothing
+    await deliver(report.uuid)  # a late delivery sends nothing
 
     saved = await read(session_factory, report.id)
     assert saved.content == CONTENT
@@ -239,7 +239,7 @@ async def test_deliver_failure_log_leaves_out_the_address(report, deliver, outbo
 
     with patch("src.jobs.delivery.log") as log:
         with pytest.raises(JobStepFailed) as failure:
-            await deliver(report.id)
+            await deliver(report.uuid)
 
     assert "ada@example.com" not in str(log.mock_calls)
     assert log.error.call_args.kwargs["error"] == "ConnectionError"
@@ -249,7 +249,7 @@ async def test_deliver_failure_log_leaves_out_the_address(report, deliver, outbo
 async def test_deliver_broken_template_counts_as_a_failure(report, deliver, outbox):
     with patch("src.mail.render_mjml_template", side_effect=RuntimeError("broken")):
         with pytest.raises(JobStepFailed):
-            await deliver(report.id)
+            await deliver(report.uuid)
 
     assert outbox.messages == []
 
@@ -261,7 +261,7 @@ async def test_deliver_slow_mail_server_counts_as_a_failure(
     outbox.delay = 1
 
     with pytest.raises(JobStepFailed):
-        await deliver(report.id)
+        await deliver(report.uuid)
 
     assert outbox.messages == []
 
@@ -275,7 +275,7 @@ async def test_deliver_while_another_delivery_is_sending_is_busy(
     await db_session.commit()
 
     with pytest.raises(JobStepBusy) as busy:
-        await deliver(report.id)
+        await deliver(report.uuid)
 
     assert 0 < busy.value.retry_after <= 100
     assert outbox.messages == []
@@ -296,11 +296,11 @@ async def test_deliver_in_production_uses_resend_with_an_idempotency_key(
         resend.Emails, "send", lambda params, options: sent.append((params, options))
     )
 
-    await deliver(report.id)
+    await deliver(report.uuid)
 
     [(params, options)] = sent
     assert params["to"] == "ada@example.com"
-    assert options == {"idempotency_key": f"report-{report.id}"}
+    assert options == {"idempotency_key": f"report-{report.uuid}"}
 
 
 async def test_report_delivery_endpoint_needs_a_signature(app, client: AsyncClient):

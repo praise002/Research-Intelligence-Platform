@@ -17,15 +17,19 @@ class AlertRepository(BaseRepository[Alert]):
     def __init__(self) -> None:
         super().__init__(Alert)
 
-    async def get_by_id(self, id: uuid.UUID, session: AsyncSession) -> Alert | None:
+    async def get_by_uuid(
+        self, public_id: uuid.UUID, session: AsyncSession
+    ) -> Alert | None:
         """Loads the competitor too: lazy loading fails under async."""
         result = await session.exec(
-            select(Alert).where(Alert.id == id).options(selectinload(Alert.competitor))  # type: ignore[arg-type]
+            select(Alert)
+            .where(Alert.uuid == public_id)
+            .options(selectinload(Alert.competitor))  # type: ignore[arg-type]
         )
         return result.first()
 
     async def list_by_user(
-        self, user_id: uuid.UUID, limit: int, offset: int, session: AsyncSession
+        self, user_id: int, limit: int, offset: int, session: AsyncSession
     ) -> list[Alert]:
         """Newest first."""
         result = await session.exec(
@@ -38,14 +42,14 @@ class AlertRepository(BaseRepository[Alert]):
         )
         return list(result.all())
 
-    async def count_by_user(self, user_id: uuid.UUID, session: AsyncSession) -> int:
+    async def count_by_user(self, user_id: int, session: AsyncSession) -> int:
         result = await session.exec(
             select(func.count()).select_from(Alert).where(Alert.user_id == user_id)
         )
         return result.one()
 
     async def recent_contents(
-        self, competitor_id: uuid.UUID, limit: int, session: AsyncSession
+        self, competitor_id: int, limit: int, session: AsyncSession
     ) -> list[str]:
         """What was last alerted about a competitor, newest first."""
         result = await session.exec(
@@ -56,14 +60,14 @@ class AlertRepository(BaseRepository[Alert]):
         )
         return list(result.all())
 
-    async def lock(self, id: uuid.UUID, session: AsyncSession) -> Alert | None:
+    async def lock(self, public_id: uuid.UUID, session: AsyncSession) -> Alert | None:
         """
         Held until the transaction ends, so two deliveries take turns. Loads
         the owner and competitor, whom the email names.
         """
         result = await session.exec(
             select(Alert)
-            .where(Alert.id == id)
+            .where(Alert.uuid == public_id)
             .options(
                 selectinload(Alert.user),  # type: ignore[arg-type]
                 selectinload(Alert.competitor),  # type: ignore[arg-type]
@@ -74,11 +78,11 @@ class AlertRepository(BaseRepository[Alert]):
         return result.first()
 
     async def list_unsent_by_job(
-        self, job_id: uuid.UUID, session: AsyncSession
+        self, job_id: int, session: AsyncSession
     ) -> list[uuid.UUID]:
         """A scan's alerts that are to be emailed and have not been tried yet."""
         result = await session.exec(
-            select(Alert.id).where(
+            select(Alert.uuid).where(
                 Alert.job_id == job_id,
                 col(Alert.email_pending),
                 Alert.delivery_attempts == 0,
@@ -98,7 +102,7 @@ class AlertRepository(BaseRepository[Alert]):
         sending, oldest first.
         """
         result = await session.exec(
-            select(Alert.id, Alert.delivery_attempts)
+            select(Alert.uuid, Alert.delivery_attempts)
             .where(
                 col(Alert.email_pending),
                 col(Alert.created_at) < created_before,
@@ -115,7 +119,7 @@ class AlertRepository(BaseRepository[Alert]):
 
 class ScanSourceRepository:
     async def fingerprints(
-        self, competitor_id: uuid.UUID, session: AsyncSession
+        self, competitor_id: int, session: AsyncSession
     ) -> dict[str, str]:
         """Content fingerprints by `address_key` of the source."""
         result = await session.exec(
@@ -127,7 +131,7 @@ class ScanSourceRepository:
 
     async def remember(
         self,
-        competitor_id: uuid.UUID,
+        competitor_id: int,
         fingerprints: dict[str, str],
         session: AsyncSession,
         replace: bool = True,

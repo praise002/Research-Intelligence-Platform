@@ -41,7 +41,7 @@ async def test_competitor_changes_are_recorded(
         ("competitor.deleted", "competitor", competitor_id, []),
     ]
     assert {(row.actor_id, row.actor_email) for row in rows} == {
-        (current_user.id, current_user.email)
+        (current_user.uuid, current_user.email)
     }
 
 
@@ -72,7 +72,7 @@ async def test_research_requests_are_recorded_once_each(
     assert (one.status_code, every.status_code) == (202, 202)
     assert told(await entries())[2:] == [
         ("research.requested", "competitor", competitor_id, []),
-        ("research.requested", "user", str(current_user.id), []),
+        ("research.requested", "user", str(current_user.uuid), []),
     ]
 
 
@@ -130,13 +130,13 @@ async def test_rating_is_recorded_without_its_comment(
     )
     db_session.add(report)
     await db_session.commit()
-    url = f"/api/v1/reports/{report.id}/feedback"
+    url = f"/api/v1/reports/{report.uuid}/feedback"
 
     for _ in range(2):  # the second is refused
         await auth_client.post(url, json={"rating": 4, "comment": "private words"})
 
     rows = await entries()
-    assert told(rows) == [("report.rated", "report", str(report.id), [])]
+    assert told(rows) == [("report.rated", "report", str(report.uuid), [])]
     assert "private words" not in str(rows[0].model_dump())
 
 

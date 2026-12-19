@@ -25,5 +25,5 @@ class AlertDeliveryService(EmailDeliveryService):
             record.signal_type,
             record.content,
             record.source_url,
-            idempotency_key=f"alert-{record.id}",
+            idempotency_key=f"alert-{record.uuid}",
         )

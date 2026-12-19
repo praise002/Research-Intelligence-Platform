@@ -84,12 +84,16 @@ async def test_pause_cancels_waiting_jobs_and_keeps_the_released_one(
     await dispatch(LATER)
 
     assert response.status_code == 200
-    statuses = {str(job.id): job.status for job in await jobs(session_factory)}
+    statuses = {str(job.uuid): job.status for job in await jobs(session_factory)}
     assert statuses.pop(payload["job_id"]) == "pending"
     assert list(statuses.values()) == ["cancelled", "cancelled"]
     assert len(job_queue.messages) == 1
     [left] = await checkpoints(session_factory)
-    assert str(left.job_id) == payload["job_id"]
+    assert left.job_id in {
+        job.id
+        for job in await jobs(session_factory)
+        if str(job.uuid) == payload["job_id"]
+    }
 
 
 async def test_pause_cancelled_job_shows_its_status_and_time(
@@ -200,7 +204,7 @@ async def test_pause_cancelled_job_ignores_a_late_message(
     await auth_client.patch(URL, json={"status": "paused"})
     worker = Worker(job_queue, session_factory)
 
-    await worker.deliver(job.id, 0)
+    await worker.deliver(job.uuid, 0)
 
     assert [job.status for job in await jobs(session_factory)] == ["cancelled"]
     assert worker.llm.roles == []

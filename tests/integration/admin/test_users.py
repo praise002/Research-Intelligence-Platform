@@ -115,9 +115,9 @@ async def test_disable_stops_access_and_work(
     await db_session.flush()
     db_session.add(JobCheckpoint(job_id=job.id, step="gather", state={}))
     await db_session.commit()
-    ids = job.id, report.id, alert.id, schedule.id, member.id
+    ids = job.id, report.id, alert.id, schedule.id, member.uuid
 
-    response = await admin_client.post(f"{URL}/{member.id}/disable", json=REASON)
+    response = await admin_client.post(f"{URL}/{member.uuid}/disable", json=REASON)
 
     assert response.status_code == 200
     data = response.json()["data"]
@@ -139,7 +139,7 @@ async def test_disable_stops_access_and_work(
     assert await audit_actions(db_session) == ["admin.user_disabled"]
     [row] = (await db_session.exec(select(AdminAuditLog))).all()
     assert (row.actor_id, row.target_type, row.target_id) == (
-        admin.id,
+        admin.uuid,
         "user",
         user_id,
     )
@@ -154,7 +154,7 @@ async def test_google_sign_in_of_a_disabled_user_is_refused(
     member.google_id = "google-mira"
     db_session.add(member)
     await db_session.commit()
-    await admin_client.post(f"{URL}/{member.id}/disable", json=REASON)
+    await admin_client.post(f"{URL}/{member.uuid}/disable", json=REASON)
     profile = {"email": member.email, "sub": "google-mira", "email_verified": True}
     await db_session.refresh(member)  # the request used its own session
 
@@ -169,9 +169,9 @@ async def test_a_disabled_user_cannot_reset_their_password(
 ):
     redis = RedisService(redis_client)
     code = await redis.create_code("password_reset", member.email)
-    token = await redis.create_reset_token(str(member.id))
+    token = await redis.create_reset_token(str(member.uuid))
     before = member.password_hash
-    await admin_client.post(f"{URL}/{member.id}/disable", json=REASON)
+    await admin_client.post(f"{URL}/{member.uuid}/disable", json=REASON)
     auth = "/api/v1/auth"
 
     asked = await admin_client.post(
@@ -205,7 +205,7 @@ async def test_a_disabled_unverified_account_cannot_be_changed(
     db_session.add(member)
     await db_session.commit()
     if not by_hand:
-        await admin_client.post(f"{URL}/{member.id}/disable", json=REASON)
+        await admin_client.post(f"{URL}/{member.uuid}/disable", json=REASON)
         await db_session.refresh(member)  # the request used its own session
     redis = RedisService(redis_client)
     before = member.password_hash
@@ -246,7 +246,7 @@ async def test_google_sign_in_changes_nothing_on_a_disabled_account(
     member.is_email_verified = False
     db_session.add(member)
     await db_session.commit()
-    await admin_client.post(f"{URL}/{member.id}/disable", json=REASON)
+    await admin_client.post(f"{URL}/{member.uuid}/disable", json=REASON)
     await db_session.refresh(member)  # the request used its own session
     before = member.password_hash
     profile = {"email": member.email, "sub": "google-mira", "email_verified": True}
@@ -264,11 +264,11 @@ async def test_google_sign_in_changes_nothing_on_a_disabled_account(
 async def test_enable_ends_a_session_left_over(
     admin_client: AsyncClient, member, token_for
 ):
-    await admin_client.post(f"{URL}/{member.id}/disable", json=REASON)
+    await admin_client.post(f"{URL}/{member.uuid}/disable", json=REASON)
     # As a sign-in that raced the disable would leave behind.
     headers = {"Authorization": f"Bearer {await token_for(member)}"}
 
-    await admin_client.post(f"{URL}/{member.id}/enable")
+    await admin_client.post(f"{URL}/{member.uuid}/enable")
 
     response = await admin_client.get("/api/v1/profile", headers=headers)
     assert response.status_code == 401
@@ -277,9 +277,9 @@ async def test_enable_ends_a_session_left_over(
 async def test_enable_lets_the_user_sign_in_again(
     admin_client: AsyncClient, member, db_session
 ):
-    await admin_client.post(f"{URL}/{member.id}/disable", json=REASON)
+    await admin_client.post(f"{URL}/{member.uuid}/disable", json=REASON)
 
-    response = await admin_client.post(f"{URL}/{member.id}/enable")
+    response = await admin_client.post(f"{URL}/{member.uuid}/enable")
 
     assert response.status_code == 200
     assert response.json()["data"]["status"] == "active"
@@ -295,7 +295,7 @@ async def test_an_account_disabled_by_hand_can_be_enabled(
     await db_session.commit()
 
     listed = await admin_client.get(URL, params={"status": "disabled"})
-    enabled = await admin_client.post(f"{URL}/{member.id}/enable")
+    enabled = await admin_client.post(f"{URL}/{member.uuid}/enable")
 
     assert [row["email"] for row in listed.json()["data"]] == [member.email]
     assert enabled.json()["data"]["status"] == "active"
@@ -304,9 +304,9 @@ async def test_an_account_disabled_by_hand_can_be_enabled(
 async def test_disabled_and_waiting_is_not_restored_and_is_erased_on_time(
     admin_client: AsyncClient, member, db_session, retain
 ):
-    user_id = member.id
-    await admin_client.request("DELETE", f"{URL}/{user_id}", json=REASON)
-    await admin_client.post(f"{URL}/{user_id}/disable", json=REASON)
+    user_id, public_id = member.id, member.uuid
+    await admin_client.request("DELETE", f"{URL}/{public_id}", json=REASON)
+    await admin_client.post(f"{URL}/{public_id}/disable", json=REASON)
 
     assert (await login(admin_client)).status_code == 403
     waiting = await reload(db_session, User, user_id)
@@ -318,10 +318,10 @@ async def test_disabled_and_waiting_is_not_restored_and_is_erased_on_time(
 async def test_enable_keeps_a_waiting_deletion_until_the_owner_signs_in(
     admin_client: AsyncClient, member, db_session
 ):
-    await admin_client.request("DELETE", f"{URL}/{member.id}", json=REASON)
-    await admin_client.post(f"{URL}/{member.id}/disable", json=REASON)
+    await admin_client.request("DELETE", f"{URL}/{member.uuid}", json=REASON)
+    await admin_client.post(f"{URL}/{member.uuid}/disable", json=REASON)
 
-    response = await admin_client.post(f"{URL}/{member.id}/enable")
+    response = await admin_client.post(f"{URL}/{member.uuid}/enable")
 
     assert response.json()["data"]["status"] == "pending_deletion"
     assert (await reload(db_session, User, member.id)).is_active is False
@@ -331,7 +331,7 @@ async def test_enable_keeps_a_waiting_deletion_until_the_owner_signs_in(
 async def test_admin_deletion_is_restored_by_signing_in(
     admin_client: AsyncClient, member, db_session
 ):
-    deleted = await admin_client.request("DELETE", f"{URL}/{member.id}", json=REASON)
+    deleted = await admin_client.request("DELETE", f"{URL}/{member.uuid}", json=REASON)
 
     assert deleted.status_code == 200
     assert deleted.json()["data"]["status"] == "pending_deletion"
@@ -346,8 +346,8 @@ async def test_admin_deletion_is_restored_by_signing_in(
 async def test_admin_deletion_is_erased_after_the_grace_period(
     admin_client: AsyncClient, member, db_session, retain
 ):
-    user_id = member.id
-    await admin_client.request("DELETE", f"{URL}/{user_id}", json=REASON)
+    user_id, public_id = member.id, member.uuid
+    await admin_client.request("DELETE", f"{URL}/{public_id}", json=REASON)
 
     await retain(31)
 
@@ -357,10 +357,10 @@ async def test_admin_deletion_is_erased_after_the_grace_period(
 async def test_cancelled_deletion_is_not_erased(
     admin_client: AsyncClient, member, db_session, retain
 ):
-    user_id = member.id
-    await admin_client.request("DELETE", f"{URL}/{user_id}", json=REASON)
+    user_id, public_id = member.id, member.uuid
+    await admin_client.request("DELETE", f"{URL}/{public_id}", json=REASON)
 
-    response = await admin_client.post(f"{URL}/{user_id}/cancel-deletion")
+    response = await admin_client.post(f"{URL}/{public_id}/cancel-deletion")
 
     assert response.json()["data"]["status"] == "active"
     assert response.json()["data"]["admin_reason"] is None
@@ -372,10 +372,10 @@ async def test_cancelled_deletion_is_not_erased(
 async def test_cancelling_leaves_a_disabled_account_disabled(
     admin_client: AsyncClient, member
 ):
-    await admin_client.request("DELETE", f"{URL}/{member.id}", json=REASON)
-    await admin_client.post(f"{URL}/{member.id}/disable", json=REASON)
+    await admin_client.request("DELETE", f"{URL}/{member.uuid}", json=REASON)
+    await admin_client.post(f"{URL}/{member.uuid}/disable", json=REASON)
 
-    response = await admin_client.post(f"{URL}/{member.id}/cancel-deletion")
+    response = await admin_client.post(f"{URL}/{member.uuid}/cancel-deletion")
 
     assert response.json()["data"]["status"] == "disabled"
     assert response.json()["data"]["admin_reason"] == REASON["reason"]
@@ -391,9 +391,9 @@ async def test_verifying_an_email_does_not_lift_an_admin_action(
     db_session.add(member)
     await db_session.commit()
     if disabled:
-        await admin_client.post(f"{URL}/{member.id}/disable", json=REASON)
+        await admin_client.post(f"{URL}/{member.uuid}/disable", json=REASON)
     else:
-        await admin_client.request("DELETE", f"{URL}/{member.id}", json=REASON)
+        await admin_client.request("DELETE", f"{URL}/{member.uuid}", json=REASON)
     code = await RedisService(redis_client).create_code("verify_email", member.email)
 
     response = await admin_client.post(
@@ -412,7 +412,7 @@ async def test_revoke_sessions_signs_the_user_out(
 ):
     access = (await login(admin_client)).json()["data"]["access"]
 
-    response = await admin_client.post(f"{URL}/{member.id}/revoke-sessions")
+    response = await admin_client.post(f"{URL}/{member.uuid}/revoke-sessions")
 
     assert response.status_code == 200
     profile = await admin_client.get(
@@ -425,7 +425,7 @@ async def test_revoke_sessions_signs_the_user_out(
 async def test_password_reset_emails_a_code_the_admin_does_not_see(
     admin_client: AsyncClient, member, db_session, sent
 ):
-    response = await admin_client.post(f"{URL}/{member.id}/password-reset")
+    response = await admin_client.post(f"{URL}/{member.uuid}/password-reset")
 
     assert response.status_code == 200
     [(template, email, _name, context)] = sent
@@ -433,7 +433,7 @@ async def test_password_reset_emails_a_code_the_admin_does_not_see(
     assert str(context["code"]) not in response.text
     assert await audit_actions(db_session) == ["admin.user_password_reset_sent"]
 
-    again = await admin_client.post(f"{URL}/{member.id}/password-reset")
+    again = await admin_client.post(f"{URL}/{member.uuid}/password-reset")
     assert again.status_code == 429
     assert await audit_actions(db_session) == ["admin.user_password_reset_sent"]
 
@@ -446,7 +446,7 @@ async def test_password_reset_is_refused_for_an_unusable_account(
     db_session.add(member)
     await db_session.commit()
 
-    response = await admin_client.post(f"{URL}/{member.id}/password-reset")
+    response = await admin_client.post(f"{URL}/{member.uuid}/password-reset")
 
     assert response.status_code == 409
     assert sent == []
@@ -456,7 +456,7 @@ async def test_password_reset_is_refused_for_an_unusable_account(
 async def test_repeats_are_refused_and_write_no_row(
     admin_client: AsyncClient, member, db_session
 ):
-    base = f"{URL}/{member.id}"
+    base = f"{URL}/{member.uuid}"
     for path in ("enable", "cancel-deletion"):
         assert (await admin_client.post(f"{base}/{path}")).status_code == 409
     await admin_client.post(f"{base}/disable", json=REASON)
@@ -481,8 +481,8 @@ async def test_repeats_are_refused_and_write_no_row(
 async def test_a_reason_is_required(admin_client: AsyncClient, member, reason):
     body = {} if reason is None else {"reason": reason}
 
-    disabled = await admin_client.post(f"{URL}/{member.id}/disable", json=body)
-    deleted = await admin_client.request("DELETE", f"{URL}/{member.id}", json=body)
+    disabled = await admin_client.post(f"{URL}/{member.uuid}/disable", json=body)
+    deleted = await admin_client.request("DELETE", f"{URL}/{member.uuid}", json=body)
 
     assert (disabled.status_code, deleted.status_code) == (422, 422)
 
@@ -501,7 +501,7 @@ async def test_an_unknown_user_is_404(admin_client: AsyncClient):
 async def test_list_searches_and_filters(
     admin_client: AsyncClient, member, current_user
 ):
-    await admin_client.request("DELETE", f"{URL}/{current_user.id}", json=REASON)
+    await admin_client.request("DELETE", f"{URL}/{current_user.uuid}", json=REASON)
 
     async def emails(**params) -> list[str]:
         response = await admin_client.get(URL, params=params)
@@ -537,7 +537,7 @@ async def test_detail_shows_the_account_without_secrets(
     )
     await db_session.commit()
 
-    response = await admin_client.get(f"{URL}/{member.id}")
+    response = await admin_client.get(f"{URL}/{member.uuid}")
 
     data = response.json()["data"]
     assert data["sign_in_methods"] == ["password"]
@@ -628,7 +628,7 @@ async def test_a_user_token_is_refused(
     client: AsyncClient, member, token_for, method, path
 ):
     headers = {"Authorization": f"Bearer {await token_for(member)}"}
-    url = f"/api/v1/admin{path.format(id=member.id)}"
+    url = f"/api/v1/admin{path.format(id=member.uuid)}"
 
     response = await client.request(method, url, headers=headers, json=REASON)
 

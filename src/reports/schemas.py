@@ -1,11 +1,10 @@
 from datetime import datetime
-from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from src.competitors.schemas import CompetitorSummary
 from src.reports.enums import ReportStatus
-from src.schemas import PageParams
+from src.schemas import PageParams, PublicId
 
 
 class ReportListParams(PageParams):
@@ -49,7 +48,7 @@ class FeedbackCreate(BaseModel):
 class FeedbackRead(BaseModel):
     """GET /reports/{id}/feedback — embedded inside ReportRead."""
 
-    id: UUID
+    id: PublicId
     rating: int
     comment: str | None
     created_at: datetime
@@ -60,7 +59,7 @@ class FeedbackRead(BaseModel):
 class ReportSummary(BaseModel):
     """GET /reports (list) — no markdown content."""
 
-    id: UUID
+    id: PublicId
     status: ReportStatus
     sources_count: int
     created_at: datetime
@@ -73,7 +72,7 @@ class ReportSummary(BaseModel):
 class ReportRead(BaseModel):
     """GET /reports/{id} — full report with markdown + embedded feedback."""
 
-    id: UUID
+    id: PublicId
     status: ReportStatus
     sources_count: int
     content: str

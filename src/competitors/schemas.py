@@ -1,5 +1,4 @@
 from datetime import datetime
-from uuid import UUID
 
 from pydantic import (
     AliasChoices,
@@ -11,6 +10,7 @@ from pydantic import (
 )
 
 from src.competitors.enums import DiscoveryStatus, SourceType
+from src.schemas import PublicId
 from src.utils.text import remove_control_characters
 
 
@@ -81,7 +81,7 @@ class CompetitorUpdate(BaseModel):
 class CompetitorSourceRead(BaseModel):
     """Embedded inside CompetitorRead. Not a standalone endpoint."""
 
-    id: UUID
+    id: PublicId
     url: str
     source_type: SourceType
     last_scraped_at: datetime | None
@@ -96,7 +96,7 @@ class CompetitorSummary(BaseModel):
     AlertSummary, AlertRead, ReportSummary, ReportRead, JobRead.
     """
 
-    id: UUID
+    id: PublicId
     name: str
     main_url: str
     discovery_status: DiscoveryStatus
@@ -108,7 +108,7 @@ class CompetitorSummary(BaseModel):
 class CompetitorRead(CompetitorBase):
     """GET /competitors/{id} — full detail with discovered sources."""
 
-    id: UUID
+    id: PublicId
     discovery_status: DiscoveryStatus
     created_at: datetime
     # The model calls this relationship `competitor_sources`.

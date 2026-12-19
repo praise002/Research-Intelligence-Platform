@@ -14,17 +14,17 @@ class AlertService:
         self.repo = repo or AlertRepository()
 
     async def list_alerts(
-        self, user_id: uuid.UUID, limit: int, offset: int, session: AsyncSession
+        self, user_id: int, limit: int, offset: int, session: AsyncSession
     ) -> tuple[list[Alert], int]:
         items = await self.repo.list_by_user(user_id, limit, offset, session)
         total = await self.repo.count_by_user(user_id, session)
         return items, total
 
     async def get_owned(
-        self, alert_id: uuid.UUID, user_id: uuid.UUID, session: AsyncSession
+        self, alert_id: uuid.UUID, user_id: int, session: AsyncSession
     ) -> Alert:
         """Another user's alert is "not found", so IDs cannot be probed."""
-        alert = await self.repo.get_by_id(alert_id, session)
+        alert = await self.repo.get_by_uuid(alert_id, session)
         if not alert or alert.user_id != user_id:
             raise NotFound("Alert not found")
         return alert

@@ -106,7 +106,7 @@ def seed(db_session):
         )
         await add(
             m.QueryCacheEntry(
-                scope=str(competitor.id),
+                scope=str(competitor.uuid),
                 params="p",
                 query=f"query {tag}",
                 embedding=vector,
@@ -115,7 +115,7 @@ def seed(db_session):
         )
         await add(
             m.SourceEmbedding(
-                run_id=done.id, url=f"https://{tag}.example", embedding=vector
+                run_id=done.uuid, url=f"https://{tag}.example", embedding=vector
             )
         )
         await db_session.commit()

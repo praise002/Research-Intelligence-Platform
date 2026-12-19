@@ -71,7 +71,7 @@ async def trigger_research(
     )
     return ApiResponse(
         message="Research requested",
-        data=ResearchTriggerResponse(job_id=job.id, status=job.status),
+        data=ResearchTriggerResponse(job_id=job.uuid, status=job.status),
     )
 
 

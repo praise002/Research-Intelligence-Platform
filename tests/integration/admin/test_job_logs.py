@@ -51,6 +51,8 @@ async def jobs(db_session: AsyncSession) -> dict[str, Job]:
         db_session.add(job)
         saved[key] = job
     await db_session.commit()
+    for job in saved.values():
+        await db_session.refresh(job)  # loads the public ids of its parents
     return saved
 
 
@@ -66,7 +68,7 @@ async def test_list_job_logs_shows_every_users_jobs_newest_first(
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == "success"
-    assert ids(body) == [str(jobs[key].id) for key in ("scan", "failed", "old")]
+    assert ids(body) == [str(jobs[key].uuid) for key in ("scan", "failed", "old")]
     assert body["meta"] == {"total": 3, "limit": 20, "offset": 0}
     first = body["data"][0]
     assert set(first) == {
@@ -87,7 +89,7 @@ async def test_list_job_logs_shows_every_users_jobs_newest_first(
         "search_calls",
         "firecrawl_credits",
     }
-    assert first["user_id"] == str(jobs["scan"].user_id)
+    assert first["user_id"] == str(jobs["scan"].user_uuid)
     assert first["competitor"]["name"] == "globex"
 
 
@@ -96,7 +98,7 @@ async def test_list_job_logs_pages_with_total_of_all_matches(
 ):
     body = (await admin_client.get(URL, params={"limit": 1, "offset": 1})).json()
 
-    assert ids(body) == [str(jobs["failed"].id)]
+    assert ids(body) == [str(jobs["failed"].uuid)]
     assert body["meta"] == {"total": 3, "limit": 1, "offset": 1}
 
 
@@ -121,16 +123,16 @@ async def test_list_job_logs_filters(
 
     assert response.status_code == 200
     body = response.json()
-    assert ids(body) == [str(jobs[key].id) for key in expected]
+    assert ids(body) == [str(jobs[key].uuid) for key in expected]
     assert body["meta"]["total"] == len(expected)
 
 
 async def test_list_job_logs_filters_by_competitor(admin_client: AsyncClient, jobs):
-    competitor_id = str(jobs["old"].competitor_id)
+    competitor_id = str(jobs["old"].competitor_uuid)
 
     body = (await admin_client.get(URL, params={"competitor_id": competitor_id})).json()
 
-    assert ids(body) == [str(jobs["failed"].id), str(jobs["old"].id)]
+    assert ids(body) == [str(jobs["failed"].uuid), str(jobs["old"].uuid)]
     assert body["meta"]["total"] == 2
 
 

@@ -112,7 +112,7 @@ async def read_review_report(
     service: Service,
     client: Annotated[ClientInfo, Depends(get_client_info)],
 ) -> ApiResponse[ReviewReportRead]:
-    report = await service.read_review_report(report_id, admin.id, session, client)
+    report = await service.read_review_report(report_id, admin, session, client)
     return ApiResponse(message="Report retrieved", data=to_review_read(report))
 
 

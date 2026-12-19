@@ -40,7 +40,7 @@ async def test_export_holds_everything_of_the_user_and_nothing_else(
 ):
     mine = await seed(current_user)
     theirs = await seed(other_user)
-    user_id = str(current_user.id)
+    user_id = str(current_user.uuid)
 
     response = await auth_client.get(URL)
 
@@ -56,11 +56,11 @@ async def test_export_holds_everything_of_the_user_and_nothing_else(
     assert data["profile"]["email"] == "ada@example.com"
     assert data["schedule"]["status"] == "active"
     [competitor] = data["competitors"]
-    assert competitor["id"] == str(mine["competitor"].id)
+    assert competitor["id"] == str(mine["competitor"].uuid)
     assert [page["url"] for page in competitor["sources"]] == [mine["page"].url]
     assert {job["id"] for job in data["jobs"]} == {
-        str(mine["done"].id),
-        str(mine["waiting"].id),
+        str(mine["done"].uuid),
+        str(mine["waiting"].uuid),
     }
     [report] = data["reports"]
     assert report["content"] == mine["report"].content
@@ -68,7 +68,7 @@ async def test_export_holds_everything_of_the_user_and_nothing_else(
     [alert] = data["alerts"]
     assert alert["content"] == mine["alert"].content
     assert theirs["tag"] not in response.text
-    assert str(other_user.id) not in response.text
+    assert str(other_user.uuid) not in response.text
     assert "quality_score" not in response.text
     assert "cost_usd" not in response.text
 

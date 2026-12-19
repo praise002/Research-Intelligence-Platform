@@ -33,7 +33,7 @@ async def main(competitor_id: uuid.UUID, assume_yes: bool, replace: bool) -> int
     setup_logging()
     async_engine.echo = False
     async with session_factory() as session:
-        competitor = await CompetitorRepository().get_by_id(competitor_id, session)
+        competitor = await CompetitorRepository().get_by_uuid(competitor_id, session)
     if competitor is None:
         print("Competitor not found.")
         return 1

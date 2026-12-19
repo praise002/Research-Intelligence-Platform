@@ -1,16 +1,15 @@
-import uuid
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import UniqueConstraint
+from sqlalchemy import BigInteger, UniqueConstraint
 from sqlmodel import Column, DateTime, Field, Relationship, func
 
+from src.auth.models import User
 from src.competitors.enums import DiscoveryStatus, SourceType
-from src.db.base import SQLModel
+from src.db.keys import Keyed, public_id_of
 
 if TYPE_CHECKING:
     from src.alerts.models import Alert
-    from src.auth.models import User
     from src.reports.models import Report
     from src.research.models import Job
 
@@ -18,15 +17,16 @@ if TYPE_CHECKING:
 COMPETITOR_NAME_CONSTRAINT = "competitor_user_id_name_key"
 
 
-class Competitor(SQLModel, table=True):
+class Competitor(Keyed, table=True):
     """A competitor the user has added to track. One user can add many."""
 
     __table_args__ = (
         UniqueConstraint("user_id", "name", name=COMPETITOR_NAME_CONSTRAINT),
     )
 
-    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    user_id: uuid.UUID = Field(foreign_key="user.id", index=True, ondelete="CASCADE")
+    user_id: int = Field(
+        sa_type=BigInteger, foreign_key="user.id", index=True, ondelete="CASCADE"
+    )
     # many-side — no cascade kwarg here; cascade lives on User.competitors
     user: Optional["User"] = Relationship(back_populates="competitors")
 
@@ -65,16 +65,15 @@ class Competitor(SQLModel, table=True):
     )
 
 
-class CompetitorSource(SQLModel, table=True):
+class CompetitorSource(Keyed, table=True):
     """
     A specific page discovered for a competitor — e.g. "grey.com/pricing".
     Populated by the sub-URL discovery service (Phase 6.3) after a
     competitor is added.
     """
 
-    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-    competitor_id: uuid.UUID = Field(
-        foreign_key="competitor.id", index=True, ondelete="CASCADE"
+    competitor_id: int = Field(
+        sa_type=BigInteger, foreign_key="competitor.id", index=True, ondelete="CASCADE"
     )
     competitor: Optional["Competitor"] = Relationship(
         back_populates="competitor_sources"
@@ -94,3 +93,6 @@ class CompetitorSource(SQLModel, table=True):
             nullable=False,
         ),
     )
+
+
+Competitor.user_uuid = public_id_of(User, Competitor, "user_id")

@@ -4,6 +4,7 @@ import uuid
 
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from src.admin.models import AdminUser
 from src.audit.enums import AdminAction
 from src.audit.models import AdminAuditLog, AuditLog
 from src.audit.recorder import NO_CLIENT, ClientInfo, record_admin_action
@@ -62,7 +63,7 @@ class AdminService:
     async def read_review_report(
         self,
         report_id: uuid.UUID,
-        admin_id: uuid.UUID,
+        admin: AdminUser,
         session: AsyncSession,
         client: ClientInfo = NO_CLIENT,
     ) -> Report:
@@ -74,13 +75,13 @@ class AdminService:
         if report is None:
             raise NotFound("Report not found on the review list")
         await record_admin_action(
-            session, admin_id, AdminAction.report_read, client, report
+            session, admin.id, AdminAction.report_read, client, report
         )
         await session.commit()
         log.info(
             "admin.report.read",
-            admin_id=str(admin_id),
-            report_id=str(report.id),
-            owner_id=str(report.user_id),
+            admin_id=str(admin.uuid),
+            report_id=str(report.uuid),
+            owner_id=str(report.user_uuid),
         )
         return report

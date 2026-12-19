@@ -1,19 +1,20 @@
-import uuid
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import Index, text
+from sqlalchemy import BigInteger, Index, text
 from sqlmodel import Column, DateTime, Field, Relationship, func
 
 from src.alerts.enums import SignalType
 from src.db.base import SQLModel
+from src.db.keys import Keyed, public_id_of
+from src.research.models import Job
 
 if TYPE_CHECKING:
     from src.auth.models import User
     from src.competitors.models import Competitor
 
 
-class Alert(SQLModel, table=True):
+class Alert(Keyed, table=True):
     """
     An important change an alert scan found for one competitor, such as a new
     price. It is emailed once.
@@ -28,13 +29,13 @@ class Alert(SQLModel, table=True):
         ),
     )
 
-    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
-
-    user_id: uuid.UUID = Field(foreign_key="user.id", index=True, ondelete="CASCADE")
+    user_id: int = Field(
+        sa_type=BigInteger, foreign_key="user.id", index=True, ondelete="CASCADE"
+    )
     user: Optional["User"] = Relationship(back_populates="alerts")
 
-    competitor_id: uuid.UUID = Field(
-        foreign_key="competitor.id", index=True, ondelete="CASCADE"
+    competitor_id: int = Field(
+        sa_type=BigInteger, foreign_key="competitor.id", index=True, ondelete="CASCADE"
     )
     competitor: Optional["Competitor"] = Relationship(back_populates="alerts")
 
@@ -42,8 +43,12 @@ class Alert(SQLModel, table=True):
     content: str  # short summary of what changed
     source_url: str | None = None  # where the change was read
     # The scan that found it.
-    job_id: uuid.UUID | None = Field(
-        default=None, foreign_key="job.id", index=True, ondelete="SET NULL"
+    job_id: int | None = Field(
+        default=None,
+        sa_type=BigInteger,
+        foreign_key="job.id",
+        index=True,
+        ondelete="SET NULL",
     )
     # True from when the scan saves the alert until its email is sent or given up.
     email_pending: bool = Field(
@@ -75,8 +80,11 @@ class ScanSource(SQLModel, table=True):
     judged again.
     """
 
-    competitor_id: uuid.UUID = Field(
-        foreign_key="competitor.id", primary_key=True, ondelete="CASCADE"
+    competitor_id: int = Field(
+        sa_type=BigInteger,
+        foreign_key="competitor.id",
+        primary_key=True,
+        ondelete="CASCADE",
     )
     url_hash: str = Field(primary_key=True)  # see alerts/pipes.address_key
     content_hash: str
@@ -86,3 +94,6 @@ class ScanSource(SQLModel, table=True):
             DateTime(timezone=True), server_default=func.now(), nullable=False
         ),
     )
+
+
+Alert.job_uuid = public_id_of(Job, Alert, "job_id")

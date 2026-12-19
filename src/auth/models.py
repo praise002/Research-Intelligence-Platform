@@ -1,4 +1,3 @@
-import uuid
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Optional
 
@@ -7,7 +6,7 @@ from sqlalchemy import Column, DateTime, String, func
 from sqlmodel import Field, Relationship
 
 from src.auth.enums import UserPlan
-from src.db.base import SQLModel
+from src.db.keys import Keyed
 
 if TYPE_CHECKING:
     from src.alerts.models import Alert
@@ -21,8 +20,7 @@ def get_datetime_utc() -> datetime:
     return datetime.now(timezone.utc)
 
 
-class User(SQLModel, table=True):
-    id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
+class User(Keyed, table=True):
     first_name: str = Field(max_length=50, min_length=1)
     # Empty when the identity provider gives no family name.
     last_name: str = Field(max_length=50)

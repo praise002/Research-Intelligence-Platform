@@ -80,7 +80,7 @@ async def test_celery_worker_runs_a_job_to_its_report(
     await committing_session.commit()
 
     job = await ResearchService().trigger(
-        competitor.id,
+        competitor.uuid,
         committing_user.id,
         RedisClient(redis_client),
         CeleryQueue(),
