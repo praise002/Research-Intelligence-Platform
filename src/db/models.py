@@ -7,6 +7,7 @@ Import every model from each of your application's 'models.py' files here.
 
 from src.admin.models import AdminUser
 from src.alerts.models import Alert, ScanSource
+from src.audit.models import AdminAuditLog, AuditLog
 from src.auth.models import User
 from src.competitors.models import Competitor, CompetitorSource
 from src.costs.models import MonthlyUsage
@@ -17,6 +18,8 @@ from src.schedule.models import Schedule
 __all__ = [
     "User",
     "AdminUser",
+    "AuditLog",
+    "AdminAuditLog",
     "Competitor",
     "CompetitorSource",
     "Alert",

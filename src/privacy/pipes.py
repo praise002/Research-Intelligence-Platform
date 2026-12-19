@@ -5,6 +5,9 @@ from datetime import datetime, timedelta
 
 from src.config import settings
 
+# Fixed: the database refuses to delete a younger row (R-AUD-4).
+AUDIT_RETENTION_MONTHS = 24
+
 
 def months_before(moment: datetime, months: int) -> datetime:
     """The same day that many months earlier, or that month's last day."""

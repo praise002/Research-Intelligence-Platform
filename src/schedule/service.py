@@ -5,6 +5,8 @@ from datetime import UTC, datetime, timedelta
 
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from src.audit.enums import UserAction
+from src.audit.recorder import record_user_action
 from src.research.enums import JobStatus
 from src.research.repository import JobCheckpointRepository, JobRepository
 from src.schedule.enums import ScheduleFrequency, ScheduleStatus, Weekday
@@ -49,13 +51,19 @@ class ScheduleService:
             data["day_of_week"] = None
         elif "day_of_week" not in data:
             data["day_of_week"] = schedule.day_of_week or Weekday.monday
-        changed = any(getattr(schedule, name) != value for name, value in data.items())
+        changed = [
+            name for name, value in data.items() if getattr(schedule, name) != value
+        ]
         updated = await self.repo.update(schedule, data, session)
         active = updated.status == ScheduleStatus.active
         # Left alone when nothing changed, so a run that is due is not skipped.
         if changed or (active and updated.next_run_at is None):
             due = self._due_after_change(updated) if active else None
             updated = await self.repo.update(updated, {"next_run_at": due}, session)
+        if changed:
+            await record_user_action(
+                session, user_id, UserAction.schedule_updated, updated, changed
+            )
         if not active:
             await self._cancel_waiting(user_id, session)
         await session.commit()

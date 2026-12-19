@@ -299,10 +299,11 @@ async def exchange_login_code(
 )
 async def logout(
     token_data: Annotated[dict, Depends(valid_refresh_token)],
+    session: Session,
     service: Service,
     redis: Redis,
 ) -> ApiResponse[None]:
-    await service.revoke_session(token_data, redis)
+    await service.logout(token_data, session, redis)
     return ApiResponse(message="Logged out successfully")
 
 
@@ -314,9 +315,12 @@ async def logout(
     responses=docs.LOGOUT_ALL_RESPONSES,
 )
 async def logout_all(
-    user: Annotated[User, Depends(get_current_user)], service: Service, redis: Redis
+    user: Annotated[User, Depends(get_current_user)],
+    session: Session,
+    service: Service,
+    redis: Redis,
 ) -> ApiResponse[None]:
-    await service.revoke_all_tokens(str(user.id), redis)
+    await service.logout_all(user, session, redis)
     return ApiResponse(message="Logged out of all devices successfully")
 
 

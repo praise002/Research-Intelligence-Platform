@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from sqlalchemy.exc import IntegrityError
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from src.audit.enums import UserAction
+from src.audit.recorder import record_user_action
 from src.auth import passwords
 from src.auth.exceptions import (
     AccountNotVerified,
@@ -122,7 +124,8 @@ class PasswordService:
         if not await redis.consume_code(VERIFY, data.email, data.otp):
             raise InvalidCode()
         await self.repo.update(user, {"is_email_verified": True}, session)
-        await session.commit()
+        await record_user_action(session, user.id, UserAction.registered, user)
+        await self.auth.record_login(user, session)
         return user, await self.auth.create_token_pair(user, redis)
 
     async def login(
@@ -138,6 +141,7 @@ class PasswordService:
             user = await self.auth.cancel_deletion(user.id, session)
         if not user.is_active:
             raise UserNotActive()
+        await self.auth.record_login(user, session)
         return await self.auth.create_token_pair(user, redis)
 
     async def verify_reset_code(
@@ -161,7 +165,9 @@ class PasswordService:
         user = await self.auth.get_user(user_id, session) if user_id else None
         if user is None:
             raise InvalidToken()
-        await self._set_password(user, new_password, session, redis)
+        await self._set_password(
+            user, new_password, UserAction.password_reset_completed, session, redis
+        )
         log.info("auth.password.reset", user_id=str(user.id))
 
     async def change(
@@ -175,7 +181,9 @@ class PasswordService:
         """Ends every session, then starts a new one for this device."""
         if not await passwords.matches(current_password, user.password_hash):
             raise CurrentPasswordIncorrect()
-        await self._set_password(user, new_password, session, redis)
+        await self._set_password(
+            user, new_password, UserAction.password_changed, session, redis
+        )
         log.info("auth.password.changed", user_id=str(user.id))
         return await self.auth.create_token_pair(user, redis)
 
@@ -183,10 +191,12 @@ class PasswordService:
         self,
         user: User,
         new_password: str,
+        action: UserAction,
         session: AsyncSession,
         redis: RedisService,
     ) -> None:
         password_hash = await passwords.hash_async(new_password)
         await self.repo.update(user, {"password_hash": password_hash}, session)
+        await record_user_action(session, user.id, action, user, ["password_hash"])
         await session.commit()
         await self.auth.revoke_all_tokens(str(user.id), redis)

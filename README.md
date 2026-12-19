@@ -1,7 +1,7 @@
 # Automated Research & Competitive Intelligence Platform
 
 Tracks your competitors, researches them and emails you reports and alerts. Users can export or
-delete their data, and admins can read job logs and review weak reports (see
+delete their data, and admins can read job logs and audit logs and review weak reports (see
 [Operations](docs/features/06-operations.md)). Hosting comes later.
 See [the feature plan](docs/FEATURE_PLAN.md) for what exists and what is next.
 

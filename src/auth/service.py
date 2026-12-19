@@ -6,6 +6,8 @@ from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from src.audit.enums import UserAction
+from src.audit.recorder import record_user_action
 from src.auth import sessions
 from src.auth.exceptions import (
     GoogleAuthenticationFailed,
@@ -67,12 +69,27 @@ class AuthService:
             sessions.USER, token_data, user.email, redis
         )
 
-    async def revoke_session(self, token_data: dict, redis: RedisService) -> None:
+    async def logout(
+        self, token_data: dict, session: AsyncSession, redis: RedisService
+    ) -> None:
         """Ends one session: its refresh token and its access tokens."""
+        user_id = token_data["user"]["user_id"]
+        await record_user_action(session, uuid.UUID(user_id), UserAction.logout)
         await redis.end_session(
-            sessions.subject(sessions.USER, token_data["user"]["user_id"]),
-            token_data["user"]["sid"],
+            sessions.subject(sessions.USER, user_id), token_data["user"]["sid"]
         )
+        await session.commit()
+
+    async def logout_all(
+        self, user: User, session: AsyncSession, redis: RedisService
+    ) -> None:
+        await record_user_action(session, user.id, UserAction.sessions_revoked, user)
+        await self.revoke_all_tokens(str(user.id), redis)
+        await session.commit()
+
+    async def record_login(self, user: User, session: AsyncSession) -> None:
+        await record_user_action(session, user.id, UserAction.login, user)
+        await session.commit()
 
     async def revoke_all_tokens(self, user_id: str, redis: RedisService) -> None:
         await redis.end_all_sessions(sessions.subject(sessions.USER, user_id))
@@ -114,6 +131,7 @@ class AuthService:
         if not user.is_active:
             raise UserNotActive()
 
+        await self.record_login(user, session)
         tokens = await self.create_token_pair(user, redis)
         code = await redis.create_login_code(tokens)
         return GoogleSignInResult(user=user, code=code, is_new=is_new)
@@ -138,6 +156,7 @@ class AuthService:
             },
             session,
         )
+        await record_user_action(session, user.id, UserAction.registered, user)
         await session.commit()
         return user
 
@@ -150,6 +169,9 @@ class AuthService:
         if requested and datetime.now(UTC) < erase_after(requested):
             await self.repo.update(
                 user, {"is_active": True, "deletion_requested_at": None}, session
+            )
+            await record_user_action(
+                session, user.id, UserAction.account_restored, user
             )
             await session.commit()
             log.info("auth.account.restored", user_id=str(user_id))
@@ -175,6 +197,7 @@ class AuthService:
             raise GoogleAuthenticationFailed() from exc
         try:
             user = await self.repo.create_oauth(data, session)
+            await record_user_action(session, user.id, UserAction.registered, user)
             await session.commit()
         except IntegrityError:  # another sign-in created it first (R-IDN-1)
             await session.rollback()

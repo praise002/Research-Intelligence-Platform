@@ -516,3 +516,6 @@ service layer; API reference; security; third-party services; edge cases; known 
   reset and change, 008.4 admin accounts. Built together, so their tests were not seen failing first.
   Real Google and real email were not tried (`Check yourself`). Verified 2026-12-19; the one major finding
   (register pre-hijack) is fixed.
+- Spec 009 (2026-12-19): 009.1 audit tables, trigger and retention, 009.2 user actions, 009.3 admin
+  actions and the two routes (D61, D62). Built together, so their tests were not seen failing first.
+  Verified 2026-12-19 with 5 minor findings.

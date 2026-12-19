@@ -6,6 +6,8 @@ from datetime import UTC, datetime
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.alerts.schemas import AlertRead
+from src.audit.enums import UserAction
+from src.audit.recorder import record_user_action
 from src.auth.redis import RedisService
 from src.auth.service import AuthService
 from src.competitors.schemas import CompetitorRead
@@ -34,7 +36,7 @@ class AccountService:
         jobs = await self.repo.list_jobs(user_id, session)
         reports = await self.repo.list_reports(user_id, session)
         alerts = await self.repo.list_alerts(user_id, session)
-        return AccountExport(
+        data = AccountExport(
             exported_at=datetime.now(UTC),
             profile=ProfileExport.model_validate(user, from_attributes=True),
             schedule=schedule and ScheduleRead.model_validate(schedule),
@@ -43,6 +45,9 @@ class AccountService:
             reports=[ReportRead.model_validate(row) for row in reports],
             alerts=[AlertRead.model_validate(row) for row in alerts],
         )
+        await record_user_action(session, user_id, UserAction.exported, user)
+        await session.commit()
+        return data
 
     async def request_deletion(
         self, user_id: uuid.UUID, redis: RedisService, session: AsyncSession
@@ -59,6 +64,7 @@ class AccountService:
         user.deletion_requested_at = now
         session.add(user)
         await self.repo.stop_work(user_id, now, session)
+        await record_user_action(session, user_id, UserAction.deletion_requested, user)
         await session.commit()
         await AuthService().revoke_all_tokens(str(user_id), redis)
         log.info("privacy.deletion.requested", user_id=str(user_id))

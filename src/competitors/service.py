@@ -10,6 +10,8 @@ from typing import NoReturn
 from sqlalchemy.exc import IntegrityError
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from src.audit.enums import UserAction
+from src.audit.recorder import record_user_action
 from src.competitors.discovery import SiteDiscovery
 from src.competitors.enums import DiscoveryStatus, SourceType
 from src.competitors.exceptions import (
@@ -84,6 +86,9 @@ class CompetitorService:
         except IntegrityError as exc:
             await self._raise_if_name_taken(exc, session)
         competitor_id = competitor.id
+        await record_user_action(
+            session, user_id, UserAction.competitor_created, competitor
+        )
         await session.commit()
 
         try:
@@ -194,10 +199,23 @@ class CompetitorService:
             await self._ensure_public_url(updates["main_url"])
 
         competitor_id = competitor.id
+        changed = [
+            name
+            for name, value in updates.items()
+            if getattr(competitor, name) != value
+        ]
         try:
             await self.competitor_repo.update(competitor, updates, session)
         except IntegrityError as exc:
             await self._raise_if_name_taken(exc, session)
+        if changed:
+            await record_user_action(
+                session,
+                competitor.user_id,
+                UserAction.competitor_updated,
+                competitor,
+                changed,
+            )
         await session.commit()
         return await self.competitor_repo.get_by_id(competitor_id, session)
 
@@ -205,6 +223,9 @@ class CompetitorService:
         self, competitor: Competitor, session: AsyncSession
     ) -> None:
         """Dependent rows are removed by the cascade."""
+        await record_user_action(
+            session, competitor.user_id, UserAction.competitor_deleted, competitor
+        )
         await self.competitor_repo.delete(competitor, session)
         await session.commit()
 

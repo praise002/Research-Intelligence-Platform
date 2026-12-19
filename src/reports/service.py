@@ -5,6 +5,8 @@ import uuid
 from sqlalchemy.exc import IntegrityError
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from src.audit.enums import UserAction
+from src.audit.recorder import record_user_action
 from src.exceptions import NotFound
 from src.reports.exceptions import FeedbackAlreadyExists
 from src.reports.models import (
@@ -77,5 +79,8 @@ class ReportService:
             if FEEDBACK_REPORT_FOREIGN_KEY in str(exc.orig):  # deleted meanwhile
                 raise NotFound("Report not found") from exc
             raise
+        await record_user_action(
+            session, report.user_id, UserAction.report_rated, report
+        )
         await session.commit()
         return feedback

@@ -4,6 +4,11 @@ import uuid
 
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from src.audit.enums import AdminAction
+from src.audit.models import AdminAuditLog, AuditLog
+from src.audit.recorder import NO_CLIENT, ClientInfo, record_admin_action
+from src.audit.repository import AuditRepository
+from src.audit.schemas import AuditFilters
 from src.custom_logging import get_logger
 from src.exceptions import NotFound
 from src.reports.models import Report
@@ -20,9 +25,11 @@ class AdminService:
         self,
         job_repo: JobRepository | None = None,
         report_repo: ReportRepository | None = None,
+        audit_repo: AuditRepository | None = None,
     ) -> None:
         self.job_repo = job_repo or JobRepository()
         self.report_repo = report_repo or ReportRepository()
+        self.audit_repo = audit_repo or AuditRepository()
 
     async def list_job_logs(
         self, filters: JobFilterParams, session: AsyncSession
@@ -38,8 +45,26 @@ class AdminService:
         total = await self.report_repo.count_for_review(session)
         return items, total
 
+    async def list_admin_audit(
+        self, filters: AuditFilters, session: AsyncSession
+    ) -> tuple[list[AdminAuditLog], int]:
+        items = await self.audit_repo.list_entries(AdminAuditLog, filters, session)
+        total = await self.audit_repo.count_entries(AdminAuditLog, filters, session)
+        return items, total
+
+    async def list_user_audit(
+        self, filters: AuditFilters, session: AsyncSession
+    ) -> tuple[list[AuditLog], int]:
+        items = await self.audit_repo.list_entries(AuditLog, filters, session)
+        total = await self.audit_repo.count_entries(AuditLog, filters, session)
+        return items, total
+
     async def read_review_report(
-        self, report_id: uuid.UUID, admin_id: uuid.UUID, session: AsyncSession
+        self,
+        report_id: uuid.UUID,
+        admin_id: uuid.UUID,
+        session: AsyncSession,
+        client: ClientInfo = NO_CLIENT,
     ) -> Report:
         """
         A report's text is open to admins only while it is on the review list
@@ -48,6 +73,10 @@ class AdminService:
         report = await self.report_repo.get_for_review(report_id, session)
         if report is None:
             raise NotFound("Report not found on the review list")
+        await record_admin_action(
+            session, admin_id, AdminAction.report_read, client, report
+        )
+        await session.commit()
         log.info(
             "admin.report.read",
             admin_id=str(admin_id),

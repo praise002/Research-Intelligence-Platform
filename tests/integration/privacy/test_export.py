@@ -24,6 +24,8 @@ NOT_EXPORTED = {
     "sourceembedding": "vectors for spotting repeats within a run",
     "admin_user": "staff accounts, not users' data",
     "monthlyusage": "totals that name no user",
+    "audit_log": "security record, read by superusers only",
+    "admin_audit_log": "what staff did",
 }
 
 

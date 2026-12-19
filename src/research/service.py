@@ -12,6 +12,8 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from src.agent.clients import ResearchClients
 from src.agent.graph import run_research
 from src.agent.state import ResearchState
+from src.audit.enums import UserAction
+from src.audit.recorder import record_user_action
 from src.competitors.models import Competitor
 from src.competitors.repository import CompetitorRepository
 from src.config import settings
@@ -67,7 +69,7 @@ class ResearchService:
         if used > settings.ON_DEMAND_JOBS_PER_DAY:
             raise RateLimitExceeded("You have used all your research runs for today")
 
-        [job] = await self._start([competitor], queue, session)
+        [job] = await self._start([competitor], queue, session, user_id, competitor)
         return job
 
     async def run_all(
@@ -95,10 +97,15 @@ class ResearchService:
                 f"Running all {count} competitors needs more research runs than "
                 "you have left today"
             )
-        return await self._start(competitors, queue, session), count
+        return await self._start(competitors, queue, session, user_id), count
 
     async def _start(
-        self, competitors: list[Competitor], queue: JobQueue, session: AsyncSession
+        self,
+        competitors: list[Competitor],
+        queue: JobQueue,
+        session: AsyncSession,
+        user_id: uuid.UUID,
+        target: Competitor | None = None,
     ) -> list[Job]:
         """
         Save a job for each competitor, then queue them. The ones that cannot be
@@ -127,6 +134,10 @@ class ResearchService:
                     raise
                 break
             await self.checkpoint_repo.mark_published(job.id, 0, session)
+            if not queued:  # one row a request, once any of it is under way
+                await record_user_action(
+                    session, user_id, UserAction.research_requested, target
+                )
             await session.commit()
             queued.append(job)
         return queued

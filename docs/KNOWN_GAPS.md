@@ -204,7 +204,7 @@ Detail and proposed fixes are in [the feature plans](plans/README.md).
 | G-89 | Logs are the job rows: no failure reason (G-85), attempts or current step, and no duration field | An admin sees that a job failed, not why |
 | G-90 | Logs filter by competitor but not by user, and show a user only as an ID | Finding one person's jobs means reading the IDs |
 | G-91 | Page discovery, email deliveries and sweeps are not jobs, so they are not listed | Their failures are only in the process logs |
-| G-92 | Admin reads are not recorded, and the route has no rate limit | No trace of who read other users' jobs |
+| G-92 | Reading job logs, the review list or the audit logs is not recorded, and those routes have no rate limit | No trace of who read other users' jobs |
 | G-93 | `created_at` has no index of its own | Listing slows as jobs grow; cleanup (007.4) limits the size |
 
 ## Tracing, cost and failures (007.2)
@@ -233,7 +233,7 @@ Detail and proposed fixes are in [the feature plans](plans/README.md).
 | G-108 | Snapshots hold text from other people's pages, with only the input guards' redaction | Read them before committing them |
 | G-109 | Evaluation cost is printed but not added to the monthly total | The budget alert does not see it |
 | G-110 | Ungraded reports are listed for review only when rated low | A grader outage goes unreviewed |
-| G-111 | Reading a report is recorded only in the logs; the admin sees the owner as an ID | No lasting audit trail |
+| G-111 | The admin sees a report's owner as an ID. Reading it is recorded in the admin audit log since 2026-12-19 | Looking up the owner takes a query |
 | G-112 | The development database has one competitor with an empty name and address, from June 2026, before validation | Delete it by hand |
 
 ## First evaluation (2026-11-29, one run)
@@ -273,6 +273,15 @@ Detail and proposed fixes are in [the feature plans](plans/README.md).
 | G-133 | Every signed-in request reads Redis (D60) | Uses Upstash commands; a Redis outage stops all sign-ins and requests |
 | G-134 | `SENTRY_DSN` in the local `.env` holds text that is not a URL (seen 2026-12-19) | Commands that load `.env` outside Docker fail on settings |
 | G-135 | Closed 2026-12-19: `verify-email` needs the registration password | Fixed |
+
+## Audit logs (spec 009)
+
+| # | Gap | Effect |
+|---|---|---|
+| G-136 | Users cannot read their audit rows, and the export leaves them out | A user's request for that history is answered by hand |
+| G-137 | Failed sign-ins are not recorded | Guessing shows only in the application logs |
+| G-138 | User rows hold no IP address or browser; outside Vercel an admin row's IP may be a proxy's | Less to go on after a stolen account |
+| G-139 | The app connects as the tables' owner, which could drop the append-only trigger | The trigger stops mistakes, not someone holding the database password |
 
 ## Recorded elsewhere
 

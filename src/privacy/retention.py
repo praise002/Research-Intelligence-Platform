@@ -9,11 +9,12 @@ from datetime import UTC, datetime, timedelta
 
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from src.audit.repository import AuditRepository
 from src.auth.redis import RedisService
 from src.auth.service import AuthService
 from src.config import settings
 from src.custom_logging import get_logger
-from src.privacy.pipes import erase_after, months_before
+from src.privacy.pipes import AUDIT_RETENTION_MONTHS, erase_after, months_before
 from src.privacy.repository import AccountRepository, ExpiryRepository
 from src.research import dedup
 from src.research.pipes import daily_limit_key
@@ -31,11 +32,13 @@ class RetentionService:
         expiry_repo: ExpiryRepository | None = None,
         cache_repo: QueryCacheRepository | None = None,
         embedding_repo: SourceEmbeddingRepository | None = None,
+        audit_repo: AuditRepository | None = None,
     ) -> None:
         self.account_repo = account_repo or AccountRepository()
         self.expiry_repo = expiry_repo or ExpiryRepository()
         self.cache_repo = cache_repo or QueryCacheRepository()
         self.embedding_repo = embedding_repo or SourceEmbeddingRepository()
+        self.audit_repo = audit_repo or AuditRepository()
 
     async def run(
         self,
@@ -58,6 +61,9 @@ class RetentionService:
             ),
             "jobs": await self.expiry_repo.delete_finished_jobs(
                 now - timedelta(days=settings.JOB_RETENTION_DAYS), session
+            ),
+            "audit_entries": await self.audit_repo.delete_older_than(
+                months_before(now, AUDIT_RETENTION_MONTHS), session
             ),
         }
         # Short-lived rows that otherwise go only when later research runs.
@@ -99,6 +105,7 @@ class RetentionService:
         # Redis first: if it fails, the account is tried again tomorrow.
         await AuthService().revoke_all_tokens(str(user_id), redis)
         await redis.client.delete(daily_limit_key(user_id))
+        await self.audit_repo.forget_user(user_id, session)
         await self.account_repo.erase(user, session)
         await session.commit()
         log.info("privacy.account.erased", user_id=str(user_id))

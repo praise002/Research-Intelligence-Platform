@@ -8,6 +8,8 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from src.admin.exceptions import AdminEmailTaken, AdminNotFound, LastActiveSuperuser
 from src.admin.models import AdminUser
 from src.admin.repository import AdminRepository
+from src.audit.enums import AdminAction
+from src.audit.recorder import NO_CLIENT, ClientInfo, record_admin_action
 from src.auth import passwords, sessions
 from src.auth.exceptions import (
     CurrentPasswordIncorrect,
@@ -51,7 +53,12 @@ class AdminAuthService:
         return admin
 
     async def login(
-        self, email: str, password: str, session: AsyncSession, redis: RedisService
+        self,
+        email: str,
+        password: str,
+        session: AsyncSession,
+        redis: RedisService,
+        client: ClientInfo = NO_CLIENT,
     ) -> dict[str, str]:
         admin = await self.repo.get_by_email(email, session)
         stored = admin.password_hash if admin else None
@@ -61,6 +68,7 @@ class AdminAuthService:
         if not admin.is_active:
             raise UserNotActive()
         await self.repo.update(admin, {"last_login_at": datetime.now(UTC)}, session)
+        await record_admin_action(session, admin.id, AdminAction.login, client, admin)
         await session.commit()
         log.info("admin.login.succeeded", admin_id=str(admin.id))
         return await sessions.open_session(sessions.ADMIN, admin.id, admin.email, redis)
@@ -77,16 +85,39 @@ class AdminAuthService:
             sessions.ADMIN, token_data, admin.email, redis
         )
 
-    async def logout(self, token_data: dict, redis: RedisService) -> None:
+    async def logout(
+        self,
+        token_data: dict,
+        session: AsyncSession,
+        redis: RedisService,
+        client: ClientInfo = NO_CLIENT,
+    ) -> None:
         claims = token_data["user"]
         current = await redis.current_refresh_jti(
             _subject(claims["user_id"]), claims["sid"]
         )
         if current != token_data["jti"]:
             raise InvalidToken()
+        await record_admin_action(
+            session, uuid.UUID(claims["user_id"]), AdminAction.logout, client
+        )
         await redis.end_session(_subject(claims["user_id"]), claims["sid"])
+        await session.commit()
 
-    async def logout_all(self, admin_id: uuid.UUID, redis: RedisService) -> None:
+    async def logout_all(
+        self,
+        admin: AdminUser,
+        session: AsyncSession,
+        redis: RedisService,
+        client: ClientInfo = NO_CLIENT,
+    ) -> None:
+        await record_admin_action(
+            session, admin.id, AdminAction.sessions_revoked, client, admin
+        )
+        await self._end_sessions(admin.id, redis)
+        await session.commit()
+
+    async def _end_sessions(self, admin_id: uuid.UUID, redis: RedisService) -> None:
         await redis.end_all_sessions(_subject(admin_id))
 
     async def change_password(
@@ -96,9 +127,18 @@ class AdminAuthService:
         new_password: str,
         session: AsyncSession,
         redis: RedisService,
+        client: ClientInfo = NO_CLIENT,
     ) -> dict[str, str]:
         if not await passwords.matches(current_password, admin.password_hash):
             raise CurrentPasswordIncorrect()
+        await record_admin_action(
+            session,
+            admin.id,
+            AdminAction.password_changed,
+            client,
+            admin,
+            ["password_hash"],
+        )
         await self._set_password(admin, new_password, session, redis)
         return await sessions.open_session(sessions.ADMIN, admin.id, admin.email, redis)
 
@@ -116,6 +156,7 @@ class AdminAuthService:
             is_superuser=True,
         )
         await self.repo.create(admin, session)
+        await record_admin_action(session, None, AdminAction.created, target=admin)
         await session.commit()
         return admin
 
@@ -123,6 +164,13 @@ class AdminAuthService:
         self, email: str, password: str, session: AsyncSession, redis: RedisService
     ) -> None:
         admin = await self._active(email, session)
+        await record_admin_action(
+            session,
+            None,
+            AdminAction.password_reset,
+            target=admin,
+            changed_fields=["password_hash"],
+        )
         await self._set_password(admin, password, session, redis)
 
     async def deactivate(
@@ -138,8 +186,15 @@ class AdminAuthService:
             await session.rollback()
             raise LastActiveSuperuser()
         await self.repo.update(admin, {"is_active": False}, session)
+        await record_admin_action(
+            session,
+            None,
+            AdminAction.deactivated,
+            target=admin,
+            changed_fields=["is_active"],
+        )
         await session.commit()
-        await self.logout_all(admin.id, redis)
+        await self._end_sessions(admin.id, redis)
 
     async def _active(self, email: str, session: AsyncSession) -> AdminUser:
         admin = await self.repo.get_by_email(email.strip().lower(), session)
@@ -157,4 +212,4 @@ class AdminAuthService:
         password_hash = await passwords.hash_async(password)
         await self.repo.update(admin, {"password_hash": password_hash}, session)
         await session.commit()
-        await self.logout_all(admin.id, redis)
+        await self._end_sessions(admin.id, redis)

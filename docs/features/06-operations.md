@@ -1,7 +1,7 @@
 # Operations
 
-**Last updated:** 2026-11-29
-**Specs:** [007 Operate](../specs/007-operate.md)
+**Last updated:** 2026-12-19
+**Specs:** [007 Operate](../specs/007-operate.md), [009 Audit logs](../specs/009-audit-logs.md)
 
 This document explains how ARCIP is run: what admins can see, how one piece of work is followed and
 costed, how report quality is measured, what happens to old data and to a user's own data, and where
@@ -32,7 +32,7 @@ created it, each step, and the error that ended it. With Sentry and LangSmith sw
 finds the error report and the model calls.
 
 Later Tunde opens the review list. Ada has rated a report two stars and written that it mixed up two
-companies. Tunde reads that report, and ARCIP records in its logs that Tunde did.
+companies. Tunde reads that report, and ARCIP records in its audit log that Tunde did.
 
 Before changing a prompt, Tunde runs the evaluation command. It writes fresh reports from the same
 saved sources as last time and has a model score them, so the old and new prompts can be compared.
@@ -51,6 +51,7 @@ everything the account owned would have been erased.
 |---|---|
 | Job logs for admins, with filters and cost | An admin screen; a route that creates an admin or disables a user; two-step login for admins |
 | A review list of low-scoring and low-rated reports | Changing, hiding or resending a report |
+| Audit logs of what users and admins did | A log users can read; failed sign-ins |
 | One ID across logs, Sentry and LangSmith | Dashboards beyond Sentry and LangSmith |
 | Cost per job and per month, with one alert | A limit that stops spending; prices for searches and Firecrawl credits |
 | Database time limits and error reports | A circuit breaker |
@@ -82,7 +83,22 @@ emails and timers are not jobs and are not listed. A job that failed does not st
 **The review list** holds reports that scored below `QUALITY_SCORE_THRESHOLD` (4.0) or were rated
 `REVIEW_MAX_RATING` (2) stars or less. The list gives the reason, the rating and its comment, never
 the score or the text. An admin can read the text of a listed report only, and each reading is logged
-as `admin.report.read` with the admin, the report and its owner.
+as `admin.report.read` and recorded in the admin audit log.
+
+### Audit logs
+
+Two tables record who did what and when: `audit_log` for users and `admin_audit_log` for admins. A
+row is written in the same transaction as the action, so a failed or unchanged action leaves none.
+
+| Log | Records |
+|---|---|
+| Users | Registration, sign-in and sign-out, password reset and change, profile, competitor and schedule changes, research requests, ratings, export, deletion and restore |
+| Admins | Sign-in and sign-out, password change, reading a report's text, and the superuser script's actions (actor `script`) |
+
+A row holds the actor's ID and email, the action, the row acted on and the names of changed fields,
+never their values. Admin rows also hold the IP address and browser. The database refuses to change
+or delete a row for 2 years; the daily cleanup then removes it. Erasing an account keeps its rows but
+blanks the email. Only superusers can read the logs, and they are not in a user's export.
 
 ### Following one piece of work
 
@@ -167,6 +183,7 @@ Every day at 03:00 UTC:
 |---|---|---|
 | Reports and their ratings | Older than 12 months. Each competitor's newest report stays, because alert scans compare with it | `REPORT_RETENTION_MONTHS` |
 | Alerts | Older than 12 months | `ALERT_RETENTION_MONTHS` |
+| Audit log rows | Older than 2 years, fixed | |
 | Finished jobs | Ended more than 90 days ago. Their reports and alerts stay | `JOB_RETENTION_DAYS` |
 | Cached searches and source vectors | Older than a day | `SEMANTIC_CACHE_TTL` for searches |
 | Accounts waiting to be erased | 30 days after the request | `ACCOUNT_DELETION_GRACE_DAYS` |
@@ -197,6 +214,7 @@ cancelled jobs and dropped emails do not come back.
 |---|---|---|
 | `Job`: `model_calls`, `input_tokens`, `output_tokens`, `cost_usd`, `unpriced_calls`, `search_calls`, `firecrawl_credits` | What one job used | [research/models.py](../../src/research/models.py) |
 | `MonthlyUsage`: `month`, the same totals, `alerted_at`, `alert_lease_until` | What one month used, and whether it was alerted | [costs/models.py](../../src/costs/models.py) |
+| `AuditLog`, `AdminAuditLog` | What users and admins did | [audit/models.py](../../src/audit/models.py) |
 | `AdminUser` | Admin accounts | [admin/models.py](../../src/admin/models.py) |
 | `User`: `is_active`, `deletion_requested_at` | Disabled and pending deletion | [auth/models.py](../../src/auth/models.py) |
 
@@ -204,7 +222,8 @@ cancelled jobs and dropped emails do not come back.
 
 | Part | Role |
 |---|---|
-| [AdminService](../../src/admin/service.py) | Job logs and the review list |
+| [AdminService](../../src/admin/service.py) | Job logs, the review list and reading the audit logs |
+| [audit/recorder.py](../../src/audit/recorder.py) | Writes audit rows |
 | [monitoring.py](../../src/monitoring.py) | Correlation IDs and Sentry |
 | [ResearchStepService](../../src/research/runner.py) | Records each attempt's cost |
 | [BudgetAlertService](../../src/costs/service.py) | The monthly alert |
@@ -221,6 +240,8 @@ Paths start with `/api/v1`. Routes need an access token, sent as `Authorization:
 | `GET /api/v1/admin/logs` | admin | `status`, `job_type`, `competitor_id`, `date_from`, `date_to`, `limit`, `offset`. A page of jobs with their user, competitor, times and cost |
 | `GET /api/v1/admin/reports/review` | admin | `limit`, `offset`. A page of listed reports with `reasons` (`low_score`, `low_rating`), `rating`, `comment`, owner, competitor and `job_id` |
 | `GET /api/v1/admin/reports/review/{report_id}` | admin | One listed report with its text |
+| `GET /api/v1/admin/audit-log` | admin | What admins did, newest first. `actor_id`, `actor_email`, `action` (repeatable), `target_type`, `target_id`, `from`, `to`, `limit`, `offset` |
+| `GET /api/v1/admin/user-audit-log` | admin | What users did, with the same filters |
 | `GET /api/v1/profile/export` | user | The export, as a download |
 | `DELETE /api/v1/profile` | user | 202 with `deletion_requested_at` and `erase_after` |
 

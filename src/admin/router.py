@@ -9,6 +9,14 @@ from src.admin.mappers import to_review_read, to_review_summary
 from src.admin.models import AdminUser
 from src.admin.schemas import ReviewReportRead, ReviewReportSummary
 from src.admin.service import AdminService
+from src.audit.dependencies import get_client_info
+from src.audit.recorder import ClientInfo
+from src.audit.schemas import (
+    AdminAuditEntryRead,
+    AdminAuditFilters,
+    AuditEntryRead,
+    UserAuditFilters,
+)
 from src.db.database import get_session
 from src.research.schemas import JobFilterParams, JobRead
 from src.schemas import (
@@ -102,6 +110,54 @@ async def read_review_report(
     admin: CurrentAdmin,
     session: Session,
     service: Service,
+    client: Annotated[ClientInfo, Depends(get_client_info)],
 ) -> ApiResponse[ReviewReportRead]:
-    report = await service.read_review_report(report_id, admin.id, session)
+    report = await service.read_review_report(report_id, admin.id, session, client)
     return ApiResponse(message="Report retrieved", data=to_review_read(report))
+
+
+@router.get(
+    "/audit-log",
+    response_model=PaginatedResponse[AdminAuditEntryRead],
+    summary="List admin actions",
+    description=(
+        "What admins did, newest first. Filter by `actor_id`, `actor_email`, "
+        "`action` (repeatable), `target_type`, `target_id`, `from` and `to` "
+        "(inclusive; UTC unless a zone is given). Superusers only."
+    ),
+    responses=_errors,
+)
+async def list_admin_audit(
+    filters: Annotated[AdminAuditFilters, Query()],
+    session: Session,
+    service: Service,
+) -> PaginatedResponse[AdminAuditEntryRead]:
+    items, total = await service.list_admin_audit(filters, session)
+    return PaginatedResponse(
+        message="Admin audit log retrieved",
+        data=[AdminAuditEntryRead.model_validate(item) for item in items],
+        meta=PageMeta(total=total, limit=filters.limit, offset=filters.offset),
+    )
+
+
+@router.get(
+    "/user-audit-log",
+    response_model=PaginatedResponse[AuditEntryRead],
+    summary="List user actions",
+    description=(
+        "What users did, newest first, with the same filters as the admin log. "
+        "Rows of erased accounts carry no email. Superusers only."
+    ),
+    responses=_errors,
+)
+async def list_user_audit(
+    filters: Annotated[UserAuditFilters, Query()],
+    session: Session,
+    service: Service,
+) -> PaginatedResponse[AuditEntryRead]:
+    items, total = await service.list_user_audit(filters, session)
+    return PaginatedResponse(
+        message="User audit log retrieved",
+        data=[AuditEntryRead.model_validate(item) for item in items],
+        meta=PageMeta(total=total, limit=filters.limit, offset=filters.offset),
+    )

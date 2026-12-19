@@ -12,6 +12,8 @@ from src.admin.dependencies import (
     get_current_admin,
 )
 from src.admin.models import AdminUser
+from src.audit.dependencies import get_client_info
+from src.audit.recorder import ClientInfo
 from src.auth.dependencies import get_redis
 from src.auth.redis import RedisService
 from src.auth.schemas import ChangePasswordRequest, LoginRequest, TokenPairData
@@ -26,6 +28,7 @@ Service = Annotated[AdminAuthService, Depends(get_admin_auth_service)]
 Redis = Annotated[RedisService, Depends(get_redis)]
 RefreshToken = Annotated[dict, Depends(admin_refresh_token)]
 CurrentAdmin = Annotated[AdminUser, Depends(get_current_admin)]
+Client = Annotated[ClientInfo, Depends(get_client_info)]
 
 _errors = {
     401: {"model": ErrorResponse, "description": "Wrong credentials or invalid token"},
@@ -49,9 +52,13 @@ _errors = {
     dependencies=[Depends(rate_limit("admin_login", 5))],
 )
 async def login(
-    body: LoginRequest, session: Session, service: Service, redis: Redis
+    body: LoginRequest,
+    session: Session,
+    service: Service,
+    redis: Redis,
+    client: Client,
 ) -> ApiResponse[TokenPairData]:
-    tokens = await service.login(body.email, body.password, session, redis)
+    tokens = await service.login(body.email, body.password, session, redis, client)
     return ApiResponse(message="Signed in successfully", data=tokens)
 
 
@@ -78,9 +85,13 @@ async def refresh(
     responses=_errors,
 )
 async def logout(
-    token_data: RefreshToken, service: Service, redis: Redis
+    token_data: RefreshToken,
+    session: Session,
+    service: Service,
+    redis: Redis,
+    client: Client,
 ) -> ApiResponse[None]:
-    await service.logout(token_data, redis)
+    await service.logout(token_data, session, redis, client)
     return ApiResponse(message="Logged out successfully")
 
 
@@ -92,9 +103,13 @@ async def logout(
     responses=_errors,
 )
 async def logout_all(
-    admin: CurrentAdmin, service: Service, redis: Redis
+    admin: CurrentAdmin,
+    session: Session,
+    service: Service,
+    redis: Redis,
+    client: Client,
 ) -> ApiResponse[None]:
-    await service.logout_all(admin.id, redis)
+    await service.logout_all(admin, session, redis, client)
     return ApiResponse(message="Logged out of all devices successfully")
 
 
@@ -112,8 +127,9 @@ async def change_password(
     session: Session,
     service: Service,
     redis: Redis,
+    client: Client,
 ) -> ApiResponse[TokenPairData]:
     tokens = await service.change_password(
-        admin, body.current_password, body.new_password, session, redis
+        admin, body.current_password, body.new_password, session, redis, client
     )
     return ApiResponse(message="Password changed", data=tokens)

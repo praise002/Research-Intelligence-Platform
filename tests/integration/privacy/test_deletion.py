@@ -15,7 +15,8 @@ from src.schedule.enums import ScheduleStatus
 
 URL = "/api/v1/profile"
 GRACE = timedelta(days=30)
-NO_USER_DATA = {"monthlyusage", "admin_user"}
+# Audit rows outlive an account without its email (tests/integration/audit).
+NO_USER_DATA = {"monthlyusage", "admin_user", "audit_log", "admin_audit_log"}
 
 
 @pytest.fixture
