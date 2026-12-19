@@ -44,8 +44,8 @@ Ben does not use Google. Ben registers with an email address and a password, typ
 that arrives, and is signed in. A month later Ben forgets the password, asks for a new code and sets a
 new one, which signs every other device out.
 
-When Tunde, a developer on the team, needs to disable a departed colleague, they mark that account
-inactive in the database. The colleague's next request is refused. There is no admin screen for this.
+When Tunde, the team's admin, disables a departed colleague's account, the colleague is signed out
+and refused from then on.
 
 ## What it covers and leaves out
 
@@ -53,8 +53,8 @@ inactive in the database. The colleague's next request is refused. There is no a
 |---|---|
 | Sign-up and sign-in with Google, or with an email and password | Two-step login, other providers |
 | Email verification codes, password reset and change | Changing the email address. Export and deletion are in [06 Operations](06-operations.md) |
-| Access and refresh tokens, sign-out on one or all devices | A route to disable a user |
-| A welcome email, and reading and editing the profile | Admin accounts, which are in [06 Operations](06-operations.md#admins) |
+| Access and refresh tokens, sign-out on one or all devices | Disabling a user, which is in [07 Admin](07-admin.md#users) |
+| A welcome email, and reading and editing the profile | Admin accounts, which are in [07 Admin](07-admin.md) |
 | A rate limit on sign-in routes | |
 
 ## How it works
@@ -148,7 +148,8 @@ The `User` table ([models.py](../../src/auth/models.py)):
 
 | Field | Notes |
 |---|---|
-| `id` | Random UUID |
+| `id` | Integer key, never shown outside |
+| `uuid` | Random UUID, returned as `id` |
 | `first_name`, `last_name` | Up to 50 characters; the last name may be empty |
 | `company` | Optional, editable |
 | `email` | Unique, not editable |

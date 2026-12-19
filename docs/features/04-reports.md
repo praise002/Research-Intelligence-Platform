@@ -222,7 +222,7 @@ The full list for review, with numbers, is in [Known gaps](../KNOWN_GAPS.md).
 - **Older reports** saved before email delivery was added are never sent.
 - **Search** is tuned for English and does not rank by relevance.
 - **Ratings** cannot be changed. Only admins act on them, through the review list in
-  [06 Operations](06-operations.md#admins).
+  [07 Admin](07-admin.md).
 
 ## Status
 

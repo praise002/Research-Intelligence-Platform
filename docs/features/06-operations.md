@@ -1,7 +1,7 @@
 # Operations
 
 **Last updated:** 2026-12-19
-**Specs:** [007 Operate](../specs/007-operate.md), [009 Audit logs](../specs/009-audit-logs.md), [010 Admin users](../specs/010-admin-users.md)
+**Specs:** [007 Operate](../specs/007-operate.md), [009 Audit logs](../specs/009-audit-logs.md)
 
 This document explains how ARCIP is run: what admins can see, how one piece of work is followed and
 costed, how report quality is measured, what happens to old data and to a user's own data, and where
@@ -49,7 +49,7 @@ everything the account owned would have been erased.
 
 | Covered | Not covered |
 |---|---|
-| Job logs for admins, with filters and cost | An admin screen; a route that creates an admin or disables a user; two-step login for admins |
+| Job logs for admins, with filters and cost | Admin accounts and actions: see [07 Admin](07-admin.md) |
 | A review list of low-scoring and low-rated reports | Changing, hiding or resending a report |
 | Audit logs of what users and admins did | A log users can read; failed sign-ins |
 | One ID across logs, Sentry and LangSmith | Dashboards beyond Sentry and LangSmith |
@@ -64,41 +64,7 @@ everything the account owned would have been erased.
 
 ### Admins
 
-Admins are separate accounts in the `admin_user` table, never users. Only a script creates them:
-
-```bash
-python -m scripts.create_superuser --email you@example.com --name "Your Name"
-python -m scripts.create_superuser --email you@example.com --reset-password
-python -m scripts.create_superuser --email you@example.com --deactivate   # --force for the last one
-```
-
-They sign in at `POST /api/v1/admin/auth/login` (5 a minute per address). `refresh`, `logout`,
-`logout-all` and `change-password` sit beside it. Admin and user tokens are not interchangeable, and
-the account is read on every request, so deactivating it takes effect at once. The routes below need
-`is_superuser`.
-
-**Job logs** are the research jobs and alert scans of every user, newest first. Page discovery,
-emails and timers are not jobs and are not listed. A job that failed does not store why.
-
-**The review list** holds reports that scored below `QUALITY_SCORE_THRESHOLD` (4.0) or were rated
-`REVIEW_MAX_RATING` (2) stars or less. The list gives the reason, the rating and its comment, never
-the score or the text. An admin can read the text of a listed report only, and each reading is logged
-as `admin.report.read` and recorded in the admin audit log.
-
-### Audit logs
-
-Two tables record who did what and when: `audit_log` for users and `admin_audit_log` for admins. A
-row is written in the same transaction as the action, so a failed or unchanged action leaves none.
-
-| Log | Records |
-|---|---|
-| Users | Registration, sign-in and sign-out, password reset and change, profile, competitor and schedule changes, research requests, ratings, export, deletion and restore |
-| Admins | Sign-in and sign-out, password change, reading a report's text, and the superuser script's actions (actor `script`) |
-
-A row holds the actor's ID and email, the action, the row acted on and the names of changed fields,
-never their values. Admin rows also hold the IP address and browser. The database refuses to change
-or delete a row for 2 years; the daily cleanup then removes it. Erasing an account keeps its rows but
-blanks the email. Only superusers can read the logs, and they are not in a user's export.
+Admin accounts, what they can see and do, and the audit logs are in [07 Admin](07-admin.md).
 
 ### Following one piece of work
 
@@ -237,38 +203,8 @@ Paths start with `/api/v1`. Routes need an access token, sent as `Authorization:
 
 | Method and path | Needs | Query or result |
 |---|---|---|
-| `GET /api/v1/admin/logs` | admin | `status`, `job_type`, `competitor_id`, `date_from`, `date_to`, `limit`, `offset`. A page of jobs with their user, competitor, times and cost |
-| `GET /api/v1/admin/reports/review` | admin | `limit`, `offset`. A page of listed reports with `reasons` (`low_score`, `low_rating`), `rating`, `comment`, owner, competitor and `job_id` |
-| `GET /api/v1/admin/reports/review/{report_id}` | admin | One listed report with its text |
-| `GET /api/v1/admin/audit-log` | admin | What admins did, newest first. `actor_id`, `actor_email`, `action` (repeatable), `target_type`, `target_id`, `from`, `to`, `limit`, `offset` |
-| `GET /api/v1/admin/user-audit-log` | admin | What users did, with the same filters |
-| `GET /api/v1/admin/users` | admin | `search`, `status` (`active`, `disabled`, `pending_deletion`), `limit`, `offset` |
-| `GET /api/v1/admin/users/{id}` | admin | One account, what it holds and what its kept jobs cost |
-| `POST /api/v1/admin/users/{id}/disable` | admin | `reason`. Ends sessions and stops work; deletes nothing |
-| `POST /api/v1/admin/users/{id}/enable` | admin | Undoes a disable; the schedule stays paused |
-| `POST /api/v1/admin/users/{id}/revoke-sessions` | admin | Signs the user out everywhere |
-| `POST /api/v1/admin/users/{id}/password-reset` | admin | Emails the user a reset code |
-| `DELETE /api/v1/admin/users/{id}` | admin | `reason`. Starts the 30-day deletion |
-| `POST /api/v1/admin/users/{id}/cancel-deletion` | admin | Stops a waiting deletion |
-| `PUT /api/v1/admin/users/{id}/plan` | admin | `plan`: `free` or `paid` |
-| `POST /api/v1/admin/users/{id}/reset-runs` | admin | Sets today's research runs to zero |
-| `GET /api/v1/profile/usage` | user | Plan, competitors and runs used and allowed, reset time |
-| `GET /api/v1/admin/costs` | admin | Monthly totals |
-| `GET /api/v1/admin/costs/users` | admin | `month`. Cost per user from the jobs still kept |
 | `GET /api/v1/profile/export` | user | The export, as a download |
 | `DELETE /api/v1/profile` | user | 202 with `deletion_requested_at` and `erase_after` |
-
-`date_from` and `date_to` bound the time a job was created, both inclusive. A time without a zone is
-read as UTC, and a date alone means its first moment.
-
-| `err_code` | Status | Meaning |
-|---|---|---|
-| `unauthorized` | 401 | No token |
-| `access_token_required` | 401 | Not an admin access token, such as a user's |
-| `insufficient_permission` | 403 | An admin who is not a superuser |
-| `forbidden` | 403 | The account is disabled |
-| `not_found` | 404 | No such report on the review list |
-| `validation_error` | 422 | A wrong filter or page size |
 
 The queue calls these routes, which users cannot; each needs the queue's signature, otherwise 401. In
 development Celery does the work without them.
@@ -282,9 +218,8 @@ development Celery does the work without them.
 
 ## Security
 
-- Admin routes accept only admin tokens of an active superuser. A claim in a token does not make one.
-- Admins see every user's job details. Report text is open to them only while it is on the review list.
-- Users never see quality scores or costs, and the review list shows no score.
+- Admin access is described in [07 Admin](07-admin.md#security).
+- Users never see quality scores or costs.
 - A deletion needs only a valid access token. Signing in again within 30 days undoes it.
 - Sentry receives log values and error messages, but no local variables.
 - LangSmith, when on, receives the text that research reads and writes.
@@ -330,8 +265,6 @@ The full list for review, with numbers, is in [Known gaps](../KNOWN_GAPS.md).
   backups follow each service's own rules.
 - **A large export** could exceed the host's response limit.
 - **No email confirms** a deletion request, a restore or an erasure.
-- **An admin who disables an account awaiting erasure** cannot stop its owner restoring it by signing
-  in.
 
 ## Status
 
