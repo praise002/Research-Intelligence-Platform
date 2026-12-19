@@ -96,7 +96,7 @@ class PasswordService:
         self, email: str, session: AsyncSession, redis: RedisService
     ) -> EmailedCode | None:
         user = await self.repo.get_by_email(email, session)
-        if user is None or not user.is_email_verified:
+        if user is None or not user.is_email_verified or user.is_disabled:
             return None
         return await self._new_code(RESET, user, redis)
 
@@ -160,7 +160,7 @@ class PasswordService:
         self, email: str, code: int, session: AsyncSession, redis: RedisService
     ) -> str:
         user = await self.repo.get_by_email(email, session)
-        if user is None or not user.is_email_verified:
+        if user is None or not user.is_email_verified or user.is_disabled:
             raise InvalidCode()
         if not await redis.consume_code(RESET, email, code):
             raise InvalidCode()
@@ -175,7 +175,7 @@ class PasswordService:
     ) -> None:
         user_id = await redis.pop_reset_token(reset_token)
         user = await self.auth.get_user(user_id, session) if user_id else None
-        if user is None:
+        if user is None or user.is_disabled:
             raise InvalidToken()
         await self._set_password(
             user, new_password, UserAction.password_reset_completed, session, redis

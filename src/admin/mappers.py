@@ -50,11 +50,11 @@ def to_review_read(report: Report) -> ReviewReportRead:
 
 def user_status(user: User) -> UserStatus:
     """Matches the list's filters (`STATUS_FILTERS`)."""
-    waiting = user.deletion_requested_at is not None
-    # Inactive with no deletion waiting was disabled by hand, before disabled_at.
-    if user.disabled_at or (not user.is_active and not waiting):
+    if user.is_disabled:
         return UserStatus.disabled
-    return UserStatus.pending_deletion if waiting else UserStatus.active
+    if user.deletion_requested_at:
+        return UserStatus.pending_deletion
+    return UserStatus.active
 
 
 def _user_fields(user: User) -> dict:

@@ -99,6 +99,7 @@ class AdminUserService:
         user_id: uuid.UUID,
         admin_id: uuid.UUID,
         client: ClientInfo,
+        redis: RedisService,
         session: AsyncSession,
     ) -> User:
         """The schedule stays paused, and a waiting deletion stays (R-ADM-3)."""
@@ -109,6 +110,9 @@ class AdminUserService:
         user.admin_reason = None
         user.is_active = user.deletion_requested_at is None
         session.add(user)
+        # A sign-in that raced the disable must not come back to life. Before the
+        # commit, so a failure here leaves the account disabled.
+        await self.auth.revoke_all_tokens(str(user_id), redis)
         await self._record(admin_id, AdminAction.user_enabled, client, user, session)
         return user
 

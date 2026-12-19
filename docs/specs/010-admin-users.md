@@ -45,8 +45,8 @@ Both are erased with the account.
 | ID | Requirement |
 |---|---|
 | R-ADM-1 | Disabling ends every session, pauses the schedule, cancels unfinished jobs and drops unsent emails. It deletes nothing |
-| R-ADM-2 | A disabled user cannot sign in by password or Google, and signing in does not undo it |
-| R-ADM-3 | Enabling clears `disabled_at` and `admin_reason`. The schedule stays paused. An account waiting to be erased stays inactive until its owner signs in |
+| R-ADM-2 | A disabled user cannot sign in by password or Google or reset their password, the refused attempt changes nothing, and signing in does not undo it |
+| R-ADM-3 | Enabling clears `disabled_at` and `admin_reason` and ends any session left over. The schedule stays paused. An account waiting to be erased stays inactive until its owner signs in |
 | R-ADM-4 | Disabling an account that is waiting to be erased does not stop the erasure |
 | R-ADM-5 | Deleting on a user's behalf behaves as `DELETE /profile` does: signing in within 30 days restores it |
 | R-ADM-6 | A password reset uses the existing code flow and its send limits. It is refused for an unverified or inactive account (409), and 429 within the send limit |

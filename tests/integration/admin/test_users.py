@@ -164,6 +164,75 @@ async def test_google_sign_in_of_a_disabled_user_is_refused(
         )
 
 
+async def test_a_disabled_user_cannot_reset_their_password(
+    admin_client: AsyncClient, member, db_session, redis_client
+):
+    redis = RedisService(redis_client)
+    code = await redis.create_code("password_reset", member.email)
+    token = await redis.create_reset_token(str(member.id))
+    before = member.password_hash
+    await admin_client.post(f"{URL}/{member.id}/disable", json=REASON)
+    auth = "/api/v1/auth"
+
+    asked = await admin_client.post(
+        f"{auth}/forgot-password", json={"email": member.email}
+    )
+    checked = await admin_client.post(
+        f"{auth}/verify-reset-otp", json={"email": member.email, "otp": code}
+    )
+    reset = await admin_client.post(
+        f"{auth}/reset-password",
+        json={
+            "reset_token": token,
+            "new_password": "Another-passphrase-2",
+            "confirm_new_password": "Another-passphrase-2",
+        },
+    )
+
+    assert asked.status_code == 200  # the same answer as for any address
+    # No code was sent, so the cooldown was not started.
+    assert await redis.acquire_code_send(member.email)
+    assert (checked.status_code, reset.status_code) == (400, 401)
+    assert (await reload(db_session, User, member.id)).password_hash == before
+
+
+async def test_google_sign_in_changes_nothing_on_a_disabled_account(
+    admin_client: AsyncClient, member, db_session, redis_client
+):
+    from src.auth.exceptions import UserNotActive
+    from src.auth.service import AuthService
+
+    member.is_email_verified = False
+    db_session.add(member)
+    await db_session.commit()
+    await admin_client.post(f"{URL}/{member.id}/disable", json=REASON)
+    await db_session.refresh(member)  # the request used its own session
+    before = member.password_hash
+    profile = {"email": member.email, "sub": "google-mira", "email_verified": True}
+
+    with pytest.raises(UserNotActive):
+        await AuthService().sign_in_with_google(
+            profile, db_session, RedisService(redis_client)
+        )
+
+    user = await reload(db_session, User, member.id)
+    assert (user.google_id, user.password_hash) == (None, before)
+    assert user.is_email_verified is False
+
+
+async def test_enable_ends_a_session_left_over(
+    admin_client: AsyncClient, member, token_for
+):
+    await admin_client.post(f"{URL}/{member.id}/disable", json=REASON)
+    # As a sign-in that raced the disable would leave behind.
+    headers = {"Authorization": f"Bearer {await token_for(member)}"}
+
+    await admin_client.post(f"{URL}/{member.id}/enable")
+
+    response = await admin_client.get("/api/v1/profile", headers=headers)
+    assert response.status_code == 401
+
+
 async def test_enable_lets_the_user_sign_in_again(
     admin_client: AsyncClient, member, db_session
 ):

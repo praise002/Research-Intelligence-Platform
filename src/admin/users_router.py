@@ -139,8 +139,9 @@ async def enable_user(
     client: Client,
     session: Session,
     service: Service,
+    redis: Redis,
 ) -> ApiResponse[AdminUserSummary]:
-    user = await service.enable(user_id, admin.id, client, session)
+    user = await service.enable(user_id, admin.id, client, redis, session)
     return ApiResponse(message="User enabled", data=to_user_summary(user))
 
 

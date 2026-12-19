@@ -101,6 +101,14 @@ class User(SQLModel, table=True):
     )
 
     @property
+    def is_disabled(self) -> bool:
+        """By an admin. An account only waiting to be erased is not."""
+        # Inactive with no deletion waiting was disabled by hand, before disabled_at.
+        return self.disabled_at is not None or (
+            not self.is_active and self.deletion_requested_at is None
+        )
+
+    @property
     def full_name(self):
         return f"{self.first_name} {self.last_name}"
 

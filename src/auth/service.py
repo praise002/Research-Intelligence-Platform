@@ -133,6 +133,9 @@ class AuthService:
 
         user = await self.repo.get_by_email(email, session)
         is_new = False
+        # Refused before anything about the account changes (spec 010).
+        if user and user.is_disabled:
+            raise UserNotActive()
         if user is None:
             user, is_new = await self._register_google_user(profile, email, session)
         if user.google_id != profile["sub"]:
