@@ -55,7 +55,7 @@ class PasswordService:
         belongs to the password that was entered with it.
         """
         user = await self.repo.get_by_email(data.email, session)
-        if user and (user.is_email_verified or user.google_id):
+        if user and (user.is_email_verified or user.google_id or user.is_disabled):
             raise UserAlreadyExists()
         # Hashed every time, so a skipped send does not answer faster.
         details = {
@@ -88,7 +88,7 @@ class PasswordService:
     ) -> EmailedCode | None:
         """Silent for unknown, verified and throttled addresses (R-AUTH-8)."""
         user = await self.repo.get_by_email(email, session)
-        if user is None or user.is_email_verified:
+        if user is None or user.is_email_verified or user.is_disabled:
             return None
         return await self._new_code(VERIFY, user, redis)
 
@@ -127,7 +127,7 @@ class PasswordService:
         # Checked before the code, so strangers' guesses cannot lock it.
         if user is None or user.is_email_verified or not right_password:
             raise InvalidCode()
-        if user.disabled_at:
+        if user.is_disabled:
             raise UserNotActive()
         if not await redis.consume_code(VERIFY, data.email, data.otp):
             raise InvalidCode()

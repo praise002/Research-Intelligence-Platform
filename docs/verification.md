@@ -1,23 +1,19 @@
 # Verification Report
 
-**Scope:** uncommitted changes: three fixes for disabled accounts (spec 010), their tests and spec
-wording
+**Scope:** uncommitted changes: disabled, unverified accounts (register, resend code, verify email),
+their test and spec wording
 **Date:** 2026-12-19
 **Blockers:** 0
 **Major:** 0
-**Minor:** 2
+**Minor:** 0
 **Verdict:** PASS
-**Not verified:** the Google sign-in fix over HTTP (no real Google account; covered at service
-level); dependency audit (`pip-audit` not installed).
+**Not verified:** dependency audit (`pip-audit` not installed).
 
 ## Findings
 
-| # | Severity | Location | Finding | Why it matters | Remediation |
-|---|---|---|---|---|---|
-| 1 | minor | `src/auth/password_service.py` `register`, `resend_code` | A disabled account that never verified its email can still be re-registered or sent a code; verification is then refused | A disabled account is still writable | Treat it as `forgot` does |
-| 2 | minor | `src/auth/password_service.py` `verify_email` | It checks `disabled_at` only, so an unverified account disabled by editing the database is marked verified before being refused | Only for database-edited accounts | Use `User.is_disabled` |
+None in this change. Both findings of the previous report are fixed.
 
-Still open from the previous report (spec 010 and 011):
+Still open from the report on specs 010 and 011:
 
 - No test for a partial queue failure in "run now" (R-LIM-4).
 - "Schedule paused" is asserted after disable, not after enable (AC-ADM-4).
@@ -27,25 +23,22 @@ Still open from the previous report (spec 010 and 011):
 
 ## Security pass
 
-- A01, A07: a disabled account can no longer request, check or use a password reset; Google sign-in
-  refuses it before linking or removing anything; enabling ends leftover sessions, and a Redis
-  failure there leaves the account disabled.
-- Forgot-password answers the same for disabled and unknown addresses.
+- A01, A07: a disabled account can no longer be re-registered, sent a verification code or marked
+  verified, however it was disabled.
+- Register answers 409 as it does for any existing account, so it does not reveal the disable.
 - No secrets found in changed files; no passwords or tracebacks in the logs.
 
 ## Requirement map
 
 | ID | Requirement | Test that proves it | Status |
 |---|---|---|---|
-| R-ADM-2 | No password reset for a disabled user | `test_a_disabled_user_cannot_reset_their_password` | Verified |
-| R-ADM-2 | A refused Google sign-in changes nothing | `test_google_sign_in_changes_nothing_on_a_disabled_account` | Verified |
-| R-ADM-3 | Enabling ends leftover sessions | `test_enable_ends_a_session_left_over` | Verified |
+| R-ADM-2 | No re-registration or code for a disabled account, and nothing changes | `test_a_disabled_unverified_account_cannot_be_changed` (both ways of disabling) | Verified |
 
 ## Commands run
 
-- `venv/bin/pytest -q`: `1109 passed, 1 warning in 329.54s`
+- `venv/bin/pytest -q`: `1111 passed, 1 warning in 301.90s`
 - `venv/bin/ruff check src tests`: `All checks passed!`
-- Throwaway stack (API, worker, Postgres, Redis, dummy keys): 9 checks of the fixed behaviour,
+- Throwaway stack (API, worker, Postgres, Redis, dummy keys): 5 checks of the fixed behaviour,
   `failures: 0`; `scripts/smoke.py`: `0 failure(s)`; containers removed. No migration in this change.
 
 **Process deviations this run:** HTTP checks used a throwaway stack, not the dev containers.

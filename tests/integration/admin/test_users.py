@@ -196,6 +196,47 @@ async def test_a_disabled_user_cannot_reset_their_password(
     assert (await reload(db_session, User, member.id)).password_hash == before
 
 
+@pytest.mark.parametrize("by_hand", [False, True])
+async def test_a_disabled_unverified_account_cannot_be_changed(
+    admin_client: AsyncClient, member, db_session, redis_client, by_hand
+):
+    member.is_email_verified = False
+    member.is_active = not by_hand  # by hand: the database edited directly
+    db_session.add(member)
+    await db_session.commit()
+    if not by_hand:
+        await admin_client.post(f"{URL}/{member.id}/disable", json=REASON)
+        await db_session.refresh(member)  # the request used its own session
+    redis = RedisService(redis_client)
+    before = member.password_hash
+    auth = "/api/v1/auth"
+
+    again = await admin_client.post(
+        f"{auth}/register",
+        json={
+            "first_name": "New",
+            "last_name": "Name",
+            "email": member.email,
+            "password": "Another-passphrase-2",
+            "confirm_password": "Another-passphrase-2",
+        },
+    )
+    resent = await admin_client.post(f"{auth}/resend-otp", json={"email": member.email})
+    # No code was sent, so the cooldown was not started.
+    assert await redis.acquire_code_send(member.email)
+    code = await redis.create_code("verify_email", member.email)
+    verified = await admin_client.post(
+        f"{auth}/verify-email",
+        json={"email": member.email, "otp": code, "password": PASSWORD},
+    )
+
+    assert (again.status_code, resent.status_code) == (409, 200)
+    assert verified.status_code == 403
+    user = await reload(db_session, User, member.id)
+    assert (user.first_name, user.password_hash) == ("Mira", before)
+    assert user.is_email_verified is False
+
+
 async def test_google_sign_in_changes_nothing_on_a_disabled_account(
     admin_client: AsyncClient, member, db_session, redis_client
 ):
