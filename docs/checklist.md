@@ -17,6 +17,7 @@ requirements; `REFACTOR_TODO.md` holds item detail and decisions. Each slice car
 | 006 Schedules and alerts | approved 2026-11-29 |
 | 007 Operate | approved 2026-11-29 |
 | 013 Rediscovery | approved 2026-12-20 |
+| 014 Real pages | approved 2026-12-20 |
 
 ## Feature stories
 
@@ -468,6 +469,24 @@ service layer; API reference; security; third-party services; edge cases; known 
   Verify (mechanical): `venv/bin/pytest tests -q -k discover`
   Check yourself: add a large site and read its pages.
   Commit: `feat(competitors): always check the well-known pages`
+
+## Spec 014: Real pages
+
+- [ ] **014.1 Only the competitor's own website**
+  Becomes usable: a page of another domain is never saved as the competitor's own.
+  Spec ref: R-SIT-5 to 7; AC-SIT-6 to 8
+  Build: keep pages on the same host or a subdomain (ignoring `www.`) in every step, before robots.txt is asked of them.
+  Verify (mechanical): `venv/bin/pytest tests -q -k discover`
+  Check yourself: add a site that lists another domain's pages, such as groovehq.com, and read its pages.
+  Commit: `fix(competitors): keep only pages of the competitor's own website`
+
+- [ ] **014.2 Ask for a made-up address first**
+  Becomes usable: a site that answers every address saves only its home page.
+  Spec ref: R-SIT-1 to 4; AC-SIT-1 to 5
+  Build: before trusting the common paths, request a made-up address; if it answers with success, trust the home page only.
+  Verify (mechanical): `venv/bin/pytest tests -q`
+  Check yourself: add usesupportiq.com and read its pages; there should be one.
+  Commit: `fix(competitors): do not trust guessed pages on a site that answers everything`
 
 ## Revisions
 
