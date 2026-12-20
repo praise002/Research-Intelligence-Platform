@@ -5,19 +5,23 @@ they are found is in discovery.py.
 
 import uuid
 from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from typing import NoReturn
 
 from sqlalchemy.exc import IntegrityError
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from src.alerts.repository import ScanSourceRepository
 from src.audit.enums import UserAction
 from src.audit.recorder import record_user_action
 from src.auth.repository import AuthRepository
-from src.competitors.discovery import SiteDiscovery
+from src.competitors.discovery import FoundPages, SiteDiscovery
 from src.competitors.enums import DiscoveryStatus, SourceType
 from src.competitors.exceptions import (
     CompetitorAlreadyExists,
     CompetitorLimitReached,
+    DiscoveryInProgress,
+    SiteForbidsDiscovery,
     SourceDiscoveryFailed,
     UnsafeCompetitorUrl,
 )
@@ -26,6 +30,7 @@ from src.competitors.models import (
     Competitor,
     CompetitorSource,
 )
+from src.competitors.pipes import same_website
 from src.competitors.repository import CompetitorRepository, CompetitorSourceRepository
 from src.config import settings
 from src.custom_logging import get_logger
@@ -46,11 +51,13 @@ class CompetitorService:
         source_repo: CompetitorSourceRepository | None = None,
         discovery: SiteDiscovery | None = None,
         user_repo: AuthRepository | None = None,
+        scan_source_repo: ScanSourceRepository | None = None,
     ) -> None:
         self.competitor_repo = competitor_repo or CompetitorRepository()
         self.source_repo = source_repo or CompetitorSourceRepository()
         self.discovery = discovery or SiteDiscovery()
         self.user_repo = user_repo or AuthRepository()
+        self.scan_source_repo = scan_source_repo or ScanSourceRepository()
 
     async def list_competitors(
         self, user_id: int, limit: int, offset: int, session: AsyncSession
@@ -87,7 +94,13 @@ class CompetitorService:
 
         try:
             competitor = await self.competitor_repo.create(
-                Competitor(user_id=user_id, name=name, main_url=main_url), session
+                Competitor(
+                    user_id=user_id,
+                    name=name,
+                    main_url=main_url,
+                    discovery_requested_at=datetime.now(UTC),
+                ),
+                session,
             )
         except IntegrityError as exc:
             await self._raise_if_name_taken(exc, session)
@@ -110,19 +123,99 @@ class CompetitorService:
             await session.commit()
         return await self.competitor_repo.get_by_id(competitor_id, session)
 
+    async def request_rediscovery(
+        self,
+        competitor: Competitor,
+        queue: JobQueue,
+        session: AsyncSession,
+    ) -> Competitor:
+        """
+        Queue a new search for the competitor's pages. The old pages stay until
+        a search succeeds. A search still running, and requested less than
+        DISCOVERY_STALE_MINUTES ago, is not interrupted.
+        """
+        competitor_id = competitor.uuid
+        competitor = await self.competitor_repo.lock(competitor_id, session)
+        if competitor is None:
+            raise NotFound("Competitor not found")
+        if self._search_running(competitor):
+            raise DiscoveryInProgress()
+        run = competitor.discovery_run + 1
+        await self.competitor_repo.update(
+            competitor,
+            {
+                "discovery_status": DiscoveryStatus.pending,
+                "discovery_attempts": 0,
+                "discovery_run": run,
+                "discovery_requested_at": datetime.now(UTC),
+            },
+            session,
+        )
+        await record_user_action(
+            session,
+            competitor.user_id,
+            UserAction.competitor_rediscovery_requested,
+            competitor,
+        )
+        await session.commit()
+        await self._queue_discovery(competitor_id, run, queue, session)
+        return await self.competitor_repo.get_by_uuid(competitor_id, session)
+
+    @staticmethod
+    def _search_running(competitor: Competitor) -> bool:
+        if competitor.discovery_status not in (
+            DiscoveryStatus.pending,
+            DiscoveryStatus.discovering,
+        ):
+            return False
+        requested = competitor.discovery_requested_at
+        if requested is None:  # saved before searches were timed
+            return False
+        age = timedelta(minutes=settings.DISCOVERY_STALE_MINUTES)
+        return datetime.now(UTC) - requested < age
+
+    async def _queue_discovery(
+        self,
+        competitor_id: uuid.UUID,
+        run: int,
+        queue: JobQueue,
+        session: AsyncSession,
+    ) -> None:
+        """The first search has no number in its message or its dedup ID."""
+        payload = {"competitor_id": str(competitor_id)}
+        dedup_id = f"discovery-{competitor_id}"
+        if run:
+            payload["run"] = run
+            dedup_id = f"{dedup_id}-{run}"
+        try:
+            await queue.publish(JobTask.discovery, payload, dedup_id=dedup_id)
+        except ServiceError:
+            competitor = await self.competitor_repo.lock(competitor_id, session)
+            if competitor and competitor.discovery_run == run:
+                await self.competitor_repo.update(
+                    competitor, {"discovery_status": DiscoveryStatus.failed}, session
+                )
+            await session.commit()
+
     async def run_discovery(
-        self, competitor_id: uuid.UUID, session_factory: Callable[[], AsyncSession]
+        self,
+        competitor_id: uuid.UUID,
+        run: int,
+        session_factory: Callable[[], AsyncSession],
     ) -> None:
         """
-        One queued delivery. Returns when none other is needed; raises
-        JobStepFailed to be delivered again. Pages are saved once, however many
-        deliveries search for them.
+        One queued delivery of search number `run`. Returns when none other is
+        needed; raises JobStepFailed to be delivered again. Pages are saved once,
+        however many deliveries search for them, and a search that is no longer
+        the latest changes nothing.
         """
         async with session_factory() as session:
             competitor = await self.competitor_repo.lock(competitor_id, session)
-            if competitor is None or competitor.discovery_status in (
-                DiscoveryStatus.ready,
-                DiscoveryStatus.failed,
+            if (
+                competitor is None
+                or competitor.discovery_run != run
+                or competitor.discovery_status
+                in (DiscoveryStatus.ready, DiscoveryStatus.failed)
             ):
                 return
             if competitor.discovery_attempts >= settings.JOB_STEP_ATTEMPTS:
@@ -149,10 +242,13 @@ class CompetitorService:
                 raise SourceDiscoveryFailed()
             async with session_factory() as session:
                 await self._save_pages(
-                    competitor_id, competitor_pk, discovered, session
+                    competitor_id, competitor_pk, run, discovered, session
                 )
         except Exception as exc:  # whatever went wrong, the attempt is spent
-            final = attempt >= settings.JOB_STEP_ATTEMPTS
+            # A site that forbids robots is not helped by trying again.
+            final = attempt >= settings.JOB_STEP_ATTEMPTS or isinstance(
+                exc, SiteForbidsDiscovery
+            )
             log.warning(
                 "competitor.discovery.failed",
                 competitor_id=str(competitor_id),
@@ -165,7 +261,11 @@ class CompetitorService:
                 raise JobStepFailed() from exc
             async with session_factory() as session:
                 competitor = await self.competitor_repo.lock(competitor_id, session)
-                if competitor and competitor.discovery_status != DiscoveryStatus.ready:
+                if (
+                    competitor
+                    and competitor.discovery_run == run
+                    and competitor.discovery_status != DiscoveryStatus.ready
+                ):
                     await self._finish_discovery(
                         competitor, DiscoveryStatus.failed, session
                     )
@@ -174,12 +274,25 @@ class CompetitorService:
         self,
         competitor_id: uuid.UUID,
         competitor_pk: int,
+        run: int,
         discovered: list[tuple[str, str]],
         session: AsyncSession,
     ) -> None:
+        """Replaces the saved pages, unless only guesses were found (R-DIS-6)."""
         competitor = await self.competitor_repo.lock(competitor_id, session)
-        if competitor is None or competitor.discovery_status == DiscoveryStatus.ready:
+        if (
+            competitor is None
+            or competitor.discovery_run != run
+            or competitor.discovery_status == DiscoveryStatus.ready
+        ):
             return
+        guessed = isinstance(discovered, FoundPages) and discovered.guessed
+        if guessed and await self.source_repo.count_for_competitor(
+            competitor_pk, session
+        ):
+            await self._finish_discovery(competitor, DiscoveryStatus.ready, session)
+            return
+        await self.source_repo.delete_for_competitor(competitor_pk, session)
         await self.source_repo.bulk_create(
             [
                 CompetitorSource(
@@ -202,18 +315,45 @@ class CompetitorService:
         await session.commit()
 
     async def update_competitor(
-        self, competitor: Competitor, updates: dict, session: AsyncSession
+        self,
+        competitor: Competitor,
+        updates: dict,
+        queue: JobQueue,
+        session: AsyncSession,
     ) -> Competitor:
-        """A new main_url does not re-run discovery."""
+        """
+        A main_url on another website drops the pages and scan memory of the
+        old one and queues a new search (R-DIS-8). The same website keeps them.
+        """
+        competitor_id = competitor.id
+        public_id = competitor.uuid
+        moved = False
         if "main_url" in updates:
             await self._ensure_public_url(updates["main_url"])
-
-        competitor_id = competitor.id
+            # Held until the commit, so a search in progress cannot save the
+            # old site's pages after this, and two edits compare in turn.
+            competitor = await self.competitor_repo.lock(public_id, session)
+            if competitor is None:
+                raise NotFound("Competitor not found")
+            moved = not same_website(competitor.main_url, updates["main_url"])
         changed = [
             name
             for name, value in updates.items()
             if getattr(competitor, name) != value
         ]
+        run = competitor.discovery_run + 1
+        if moved:
+            now = datetime.now(UTC)
+            updates = {
+                **updates,
+                "website_changed_at": now,
+                "discovery_status": DiscoveryStatus.pending,
+                "discovery_attempts": 0,
+                "discovery_run": run,
+                "discovery_requested_at": now,
+            }
+            await self.source_repo.delete_for_competitor(competitor_id, session)
+            await self.scan_source_repo.delete_for_competitor(competitor_id, session)
         try:
             await self.competitor_repo.update(competitor, updates, session)
         except IntegrityError as exc:
@@ -227,6 +367,8 @@ class CompetitorService:
                 changed,
             )
         await session.commit()
+        if moved:
+            await self._queue_discovery(public_id, run, queue, session)
         return await self.competitor_repo.get_by_id(competitor_id, session)
 
     async def delete_competitor(

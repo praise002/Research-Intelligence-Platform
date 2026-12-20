@@ -3,7 +3,7 @@
 Things that are untested, unfinished, risky or decided without being asked. Add to this file as work
 goes on; mark an entry closed with the date rather than deleting it.
 
-Last updated: 2026-12-19
+Last updated: 2026-12-20
 
 ## Waiting for you
 
@@ -178,7 +178,7 @@ Last updated: 2026-12-19
 | G-37 | A retried gather step can drop a source as a repeat of one it did not collect | Rarely one source fewer |
 | G-38 | No test calls the real dispatcher through a signed endpoint, or chooses the QStash queue | Wiring errors would show only in production |
 | G-39 | A research run is counted before it is saved and queued | A user can lose runs during an outage |
-| G-40 | A failed discovery cannot be requested again; research during discovery starts without saved pages | Delete and re-add is the only retry |
+| G-40 | Closed 2026-12-20 (013.2) for retrying: `POST /competitors/{id}/discover`. Research during discovery still starts without saved pages | Fixed in part |
 | G-41 | The development worker runs as root and does not reload on code changes | Local only |
 
 ## Found by the feature plan review (2026-11-29, not fixed)
@@ -187,8 +187,8 @@ Detail and proposed fixes are in [the feature plans](plans/README.md).
 
 | # | Gap | Effect |
 |---|---|---|
-| G-80 | Changing a competitor's address keeps the old site's saved pages, which skip the relevance check (F-01, high) | The wrong company can appear in reports and alerts |
-| G-81 | Discovery of an unreachable site ends as `ready` with four guessed paths (F-02) | The user cannot tell that discovery failed |
+| G-80 | Closed 2026-12-20 (013.3): a change of website drops the old pages and scan memory, and holds scans until newer research has a report. Research running at that moment can still finish with the old site | Fixed in part |
+| G-81 | Closed 2026-12-20 (013.1): an unreachable site ends `failed`; guessed pages are saved only if they answer | Fixed |
 | G-82 | Reports can use pages cached for 7 days (F-03). The overwriting of scan memory has a fix in the working tree, to be re-verified | Old prices in reports |
 | G-83 | Closed 2026-12-19: `email_verified` is checked and `google_id` compared | Fixed |
 | G-84 | Reports do not see earlier reports (F-06) | "Trends over time" is not delivered |

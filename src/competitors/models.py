@@ -37,6 +37,19 @@ class Competitor(Keyed, table=True):
 
     discovery_status: DiscoveryStatus = Field(default=DiscoveryStatus.pending)
     discovery_attempts: int = 0  # deliveries that started discovery
+    # The latest search asked for. A queued message carries its number, and one
+    # of an earlier search changes nothing (R-DIS-11).
+    discovery_run: int = Field(default=0, sa_column_kwargs={"server_default": "0"})
+    discovery_requested_at: datetime | None = Field(
+        default=None,
+        sa_type=DateTime(timezone=True),  # type: ignore[call-overload]
+    )
+    # When main_url last moved to another website. Reports of research asked for
+    # before it describe the old one (R-DIS-10).
+    website_changed_at: datetime | None = Field(
+        default=None,
+        sa_type=DateTime(timezone=True),  # type: ignore[call-overload]
+    )
 
     competitor_sources: list["CompetitorSource"] | None = Relationship(
         back_populates="competitor",

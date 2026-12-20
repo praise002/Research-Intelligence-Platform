@@ -84,7 +84,7 @@ async def test_job_endpoint_signed_call_runs_the_step(client, dispatcher, key):
 
 
 async def test_discovery_endpoint_signed_call_runs_discovery(client, dispatcher):
-    body = json.dumps({"competitor_id": str(uuid.uuid4())}).encode()
+    body = json.dumps({"competitor_id": str(uuid.uuid4()), "run": 2}).encode()
 
     response = await post(client, body, sign(body, DISCOVERY), DISCOVERY)
 

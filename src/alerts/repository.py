@@ -5,7 +5,7 @@ from datetime import datetime
 
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import selectinload
-from sqlmodel import col, func, or_, select
+from sqlmodel import col, delete, func, or_, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.alerts.models import Alert, ScanSource
@@ -118,6 +118,16 @@ class AlertRepository(BaseRepository[Alert]):
 
 
 class ScanSourceRepository:
+    async def delete_for_competitor(
+        self, competitor_id: int, session: AsyncSession
+    ) -> None:
+        await session.exec(
+            delete(ScanSource).where(
+                ScanSource.competitor_id == competitor_id  # type: ignore[arg-type]
+            )
+        )
+        await session.flush()
+
     async def fingerprints(
         self, competitor_id: int, session: AsyncSession
     ) -> dict[str, str]:

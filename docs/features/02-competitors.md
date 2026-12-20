@@ -32,8 +32,9 @@ ready, with up to ten of them: the home page and pricing first, then product and
 news and blog posts. The careers and privacy pages are not there.
 
 A week later Ada tries to add "Brightdesk" again and is told they are already tracking it. When
-Brightdesk moves to a new address, Ada edits the entry. The saved pages do not change: to discover
-the new site's pages, Ada deletes the competitor and adds it again.
+Brightdesk moves to a new website, Ada edits the entry. ARCIP drops the old pages at once and finds the
+new site's pages. Until she has a report about the new site, no change alerts are sent. If a search ever
+fails, Ada can ask ARCIP to search again.
 
 Their colleague Bola uses ARCIP too. Bola cannot see Ada's list, and if Bola guesses the ID of one
 of Ada's competitors, ARCIP answers that there is no such thing.
@@ -45,9 +46,9 @@ When Ada requests research on Brightdesk, the saved pages are where it starts.
 | Covered | Not covered |
 |---|---|
 | Add, list, view, rename, re-address and delete competitors | Sharing competitors between users or teams |
-| Discovering and ranking up to ten pages when a competitor is added | Rediscovering pages later, or editing the page list by hand |
+| Discovering and ranking up to ten pages when a competitor is added, and again on request | Rediscovering on a timer, or editing the page list by hand |
 | Refusing addresses that are not public | Watching for changes (see [05](05-schedules-alerts.md)) |
-| Discovery in the background, with its status (see also [03-research](03-research.md)) | Asking for a failed discovery to run again |
+| Discovery in the background, with its status (see also [03-research](03-research.md)) | Pages that are neither listed nor at a common path |
 
 ## How it works
 
@@ -77,8 +78,12 @@ Three steps are tried in order. Each runs only if the one before found nothing u
 | Step | Source |
 |---|---|
 | 1 | The site's sitemaps, found through `robots.txt` and common locations |
-| 2 | The site's `llms.txt`, taking lines that are web addresses |
-| 3 | Four guessed paths: `/pricing`, `/features`, `/blog`, `/about` |
+| 2 | The site's `llms.txt`: Markdown links, relative links and bare addresses, from its first 500,000 bytes |
+| 3 | The home page and four guessed paths (`/pricing`, `/features`, `/blog`, `/about`), kept only if they answer |
+
+Step 3 also runs beside step 1 or 2, so that a page a large site's sitemap missed is still found. The
+pages it finds join the listed ones and are ranked with them. When it finds no listing at all, its
+pages stand alone, and a later search does not replace saved pages with them.
 
 ### Choosing the ten pages
 
@@ -110,7 +115,7 @@ Defined in [models.py](../../src/competitors/models.py).
 | `CompetitorSource` | `id`, `competitor_id`, `url`, `source_type`, `last_scraped_at`, `created_at` |
 
 `source_type` can be `website`, `social`, `news` or `review`; discovery records `website`.
-`last_scraped_at` is not filled in yet. Deleting a competitor deletes its pages and other records
+`last_scraped_at` is not filled in yet. `discovery_run` numbers the searches, so a queued message of an earlier one changes nothing; `website_changed_at` holds back change alerts until newer research has a report. Deleting a competitor deletes its pages and other records
 that depend on it.
 
 ## Service layer
@@ -132,7 +137,8 @@ All routes need an access token (see [01-identity](01-identity.md)), sent as
 | `GET /api/v1/competitors` | `limit` (1 to 100, default 20), `offset` | A page of competitors, oldest first, with `meta` giving `total`, `limit` and `offset` |
 | `POST /api/v1/competitors` | `name`, `main_url` | 201 with the competitor, `discovery_status` and an empty `sources` |
 | `GET /api/v1/competitors/{competitor_id}` | | The competitor with `discovery_status` and `sources` |
-| `PATCH /api/v1/competitors/{competitor_id}` | `name` and/or `main_url` | The updated competitor |
+| `PATCH /api/v1/competitors/{competitor_id}` | `name` and/or `main_url` | The updated competitor. A `main_url` on another website (the host, ignoring `www.`) drops the saved pages and the scans' memory, and queues a new search |
+| `POST /api/v1/competitors/{competitor_id}/discover` | | 202 with the competitor, `discovery_status` `pending`. Searches again; the saved pages stay until a search lists pages, then are replaced. At most 5 a minute per address |
 | `DELETE /api/v1/competitors/{competitor_id}` | | 204, no body |
 
 The list does not include pages; view one competitor to see them.
@@ -142,6 +148,7 @@ The list does not include pages; view one competitor to see them.
 | `not_found` | 404 | No such competitor, or it belongs to someone else |
 | `competitor_already_exists` | 409 | This user already has that name |
 | `competitor_limit_reached` | 409 | The plan's cap is reached: 3 free, 15 paid (spec 011) |
+| `discovery_in_progress` | 409 | A search is running; after 15 minutes it is taken to be lost |
 | `unsafe_url` | 422 | The address is not a public website, or cannot be resolved |
 | `validation_error` | 422 | A field is missing, blank, null or malformed |
 
@@ -164,8 +171,10 @@ nothing.
 
 | Situation | What happens |
 |---|---|
-| The site has no sitemap or `llms.txt` | Four guessed pages are saved, whether or not they exist |
-| The site is slow | Pages found before the time limit are kept; with none, the guessed paths |
+| The site has no sitemap or `llms.txt` | The home page and those guessed paths that answer are saved |
+| The site does not answer | The attempt fails and is tried again; after 3, `failed` |
+| `robots.txt` forbids a page | It is not saved. If it forbids every page, `failed` at once |
+| The site is slow | Pages found before the time limit are kept; with none, the home page and guessed paths are checked |
 | A listed page points to a private address | It is dropped and the next best takes its place |
 | Only excluded pages are listed | The next step is tried |
 | Names differing only in capital letters | Both are accepted |
@@ -174,15 +183,11 @@ nothing.
 
 ## Known gaps
 
-- **Large sites.** A very large site may still be read only in part. With the earlier 20-second limit,
-  the plain English pricing page of one real site was sometimes missed in favour of its British copy.
-- **Failed discovery** can only be retried by deleting the competitor and adding it again.
-- **`llms.txt` links** written in the usual Markdown form are not read, only bare addresses. The file
-  also has no size limit.
-- **`robots.txt`** is used here to find sitemaps; its rules are applied later, when research reads
-  pages, not when they are saved.
-- **Guessed pages are not checked,** so a saved page may not exist.
-- **Changing the address** keeps the old pages.
+- **Large sites.** A very large site may still be read only in part. The home page and the four
+  common paths are now always checked, so a missed pricing page is found, but a page with an
+  unusual address can still be missed.
+- **Research during discovery** starts without saved pages.
+- **Research already running** when the website changes can still finish with the old site's content.
 - Ranking relies on English words in addresses.
 
 ## Status

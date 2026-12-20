@@ -20,6 +20,18 @@ PRICING_TIER, PRODUCT_TIER, NEWS_TIER, OTHER_TIER = range(4)
 PAGE_SUFFIXES = (".html", ".htm", ".php", ".aspx")
 
 
+def same_website(first: str, second: str) -> bool:
+    """
+    Whether two addresses are the same site: the host decides, ignoring
+    capitals, a leading "www." and the scheme, path and port.
+    """
+
+    def host(url: str) -> str:
+        return (urlsplit(url).hostname or "").lower().removeprefix("www.")
+
+    return host(first) == host(second)
+
+
 def _segments(path: str) -> list[str]:
     segments = [part for part in path.lower().split("/") if part]
     if segments:

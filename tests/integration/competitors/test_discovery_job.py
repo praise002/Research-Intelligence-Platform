@@ -50,7 +50,7 @@ async def read(client: AsyncClient, competitor_id: str) -> dict:
 
 async def deliver(competitor_id: str, discovery, session_factory) -> None:
     await CompetitorService(discovery=discovery).run_discovery(
-        uuid.UUID(competitor_id), session_factory
+        uuid.UUID(competitor_id), 0, session_factory
     )
 
 
@@ -135,6 +135,49 @@ async def test_run_discovery_that_keeps_failing_ends_as_failed(
     assert saved["discovery_status"] == "failed"
     assert saved["sources"] == []
     assert discovery.calls == settings.JOB_STEP_ATTEMPTS
+
+
+async def test_run_discovery_of_a_site_that_is_down_ends_as_failed_with_no_pages(
+    auth_client: AsyncClient, session_factory
+):
+    """AC-DIS-1."""
+    import httpx
+
+    def down(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused")
+
+    competitor_id = (await add(auth_client)).json()["data"]["id"]
+    discovery = make_discovery(down)
+
+    for _ in range(settings.JOB_STEP_ATTEMPTS - 1):
+        with pytest.raises(JobStepFailed):
+            await deliver(competitor_id, discovery, session_factory)
+    await deliver(competitor_id, discovery, session_factory)
+
+    saved = await read(auth_client, competitor_id)
+    assert (saved["discovery_status"], saved["sources"]) == ("failed", [])
+
+
+async def test_run_discovery_of_a_site_forbidding_robots_ends_as_failed_at_once(
+    auth_client: AsyncClient, session_factory
+):
+    """AC-DIS-10: trying again cannot help, so no attempt is wasted."""
+    import httpx
+
+    def closed(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nDisallow: /\n")
+        return httpx.Response(200)
+
+    competitor_id = (await add(auth_client)).json()["data"]["id"]
+
+    await deliver(competitor_id, make_discovery(closed), session_factory)
+
+    saved = await read(auth_client, competitor_id)
+    assert (saved["discovery_status"], saved["sources"]) == ("failed", [])
+    async with session_factory() as session:
+        query = select(Competitor).where(Competitor.uuid == uuid.UUID(competitor_id))
+        assert (await session.exec(query)).one().discovery_attempts == 1
 
 
 async def test_run_discovery_attempts_cut_short_end_as_failed(

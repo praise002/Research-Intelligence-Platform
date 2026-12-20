@@ -16,6 +16,7 @@ requirements; `REFACTOR_TODO.md` holds item detail and decisions. Each slice car
 | 005 Reports and delivery | approved 2026-11-29 |
 | 006 Schedules and alerts | approved 2026-11-29 |
 | 007 Operate | approved 2026-11-29 |
+| 013 Rediscovery | approved 2026-12-20 |
 
 ## Feature stories
 
@@ -426,6 +427,48 @@ service layer; API reference; security; third-party services; edge cases; known 
   Check yourself: open `<url>/health`.
   Commit: `build: deploy`
 
+## Spec 013: Finding pages again
+
+- [x] **013.1 Honest discovery**
+  Becomes usable: a site that is down shows `failed`, and no saved page is made up.
+  Spec ref: R-DIS-1, 2, 12; AC-DIS-1, 2, 10
+  Build: request the home page and guessed paths before saving them; drop pages `robots.txt` forbids.
+  Verify (mechanical): `venv/bin/pytest tests -q -k discover`
+  Check yourself: add a competitor at an address that does not answer.
+  Commit: `fix(competitors): stop saving pages that do not exist`
+
+- [x] **013.2 Find pages again**
+  Becomes usable: a user can ask for a competitor's pages to be searched again.
+  Spec ref: R-DIS-3 to 7, 11; AC-DIS-3 to 6
+  Build: the route, the search number, its migration and replacing pages.
+  Verify (mechanical): `venv/bin/pytest tests -q -k "discover or competitor"`
+  Check yourself: call the route and read the competitor's pages.
+  Commit: `feat(competitors): rediscover pages on request`
+
+- [x] **013.3 Address changes**
+  Becomes usable: changing a website drops the old pages and finds new ones.
+  Spec ref: R-DIS-8 to 10; AC-DIS-7 to 9
+  Build: on a host change, clear pages and scan memory, queue a search and hold back scans.
+  Verify (mechanical): `venv/bin/pytest tests -q`
+  Check yourself: change a competitor's address and read its pages.
+  Commit: `fix(competitors): drop old pages when the website changes`
+
+- [x] **013.4 Read `llms.txt` links**
+  Becomes usable: the usual Markdown form of `llms.txt` finds pages.
+  Spec ref: R-DIS-13; AC-DIS-11
+  Build: read `[name](address)` and relative links; stop at 500,000 bytes.
+  Verify (mechanical): `venv/bin/pytest tests -q -k discover`
+  Check yourself: add a competitor whose `llms.txt` uses Markdown links.
+  Commit: `fix(competitors): read markdown links in llms.txt`
+
+- [x] **013.5 Always check the well-known pages**
+  Becomes usable: a large site's pricing page is not missed when its sitemap is read only in part.
+  Spec ref: R-DIS-14; AC-DIS-12
+  Build: check the home page and guessed paths on every search and rank them with the listed pages.
+  Verify (mechanical): `venv/bin/pytest tests -q -k discover`
+  Check yourself: add a large site and read its pages.
+  Commit: `feat(competitors): always check the well-known pages`
+
 ## Revisions
 
 - The `implement` and `verify` skills were rewritten for ARCIP on 2026-11-28 (part of R-42; the other clinic-project skills remain).
@@ -527,3 +570,8 @@ service layer; API reference; security; third-party services; edge cases; known 
   `ON_DEMAND_JOBS_PER_DAY` is replaced by the plan settings.
 - Spec 012 (2026-12-19): integer keys inside, UUIDs outside. One change and one migration, because the
   foreign keys could not be half converted; its own tests were written after the code.
+- Spec 013.1 (2026-12-20): discovery now checks the home page and guessed paths and obeys `robots.txt`; a site that does not answer ends `failed`, one that forbids everything ends `failed` after one attempt. The default test site answers 200, so tests that meant "everything missing" say so. The whole search, including the checks, stays inside `DISCOVERY_TIMEOUT_SECONDS` (listings 90%). Not run against a real site (`Check yourself`).
+- Spec 013.2 (2026-12-20): `POST /competitors/{id}/discover` (202; 409 `discovery_in_progress`; 5 a minute per address, `DISCOVERY_REQUESTS_PER_MINUTE`). Each search has a number carried in its queue message (`run`, 0 when absent); a message of an earlier search changes nothing. A search lasting more than `DISCOVERY_STALE_MINUTES` (15) is taken to be lost. Old pages are replaced only by a search that listed pages. New migration `e3a5c7d9f1b4` adds `discovery_run` and `discovery_requested_at`; `run_discovery` now takes the search number. Not tried against the running app or a real queue (`Check yourself`).
+- Spec 013.3 (2026-12-20): an edit that moves `main_url` to another website (host, ignoring `www.`, scheme, path and port) deletes the saved pages and the scan memory, bumps the search number and queues a search; the same website changes nothing else. A scan waits until a report from research asked for after the change exists (`website_changed_at`, migration `f5b7d9e1a3c6`, tested down and up). `update_competitor` now takes the queue. Not tried against the running app (`Check yourself`). Research already running at the moment of the change can still finish with the old site's content.
+- Spec 013.4 (2026-12-20): `llms.txt` links in Markdown form (with titles, `<>`, several to a line) and relative links are read, as well as bare addresses; links such as `mailto:`, `#` and `javascript:` are skipped. Only the first 500,000 bytes are read, and a line cut by the limit is dropped. Not tried against a real site's file (`Check yourself`).
+- Spec 013.5 (2026-12-20): every search also checks the home page and the four common paths; those that answer and that `robots.txt` allows are ranked with the listed pages, so a large site's missed pricing page is found (option B). Five more requests a search. A site that does not answer then keeps its listed pages. Spec 013 is built; `verify` and the commit are still to do.

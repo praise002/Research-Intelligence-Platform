@@ -13,9 +13,11 @@ class ResearchStepMessage(BaseModel):
 
 
 class DiscoveryMessage(BaseModel):
-    """Find the pages of a new competitor."""
+    """Find the pages of a competitor."""
 
     competitor_id: UUID
+    # Which search this is. A message queued before searches were numbered has none.
+    run: int = 0
 
 
 class ReportDeliveryMessage(BaseModel):

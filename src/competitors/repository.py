@@ -1,7 +1,7 @@
 import uuid
 
 from sqlalchemy.orm import selectinload
-from sqlmodel import func, select
+from sqlmodel import delete, func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.competitors.models import Competitor, CompetitorSource
@@ -93,6 +93,26 @@ class CompetitorSourceRepository(BaseRepository[CompetitorSource]):
 
     def __init__(self) -> None:
         super().__init__(CompetitorSource)
+
+    async def delete_for_competitor(
+        self, competitor_id: int, session: AsyncSession
+    ) -> None:
+        await session.exec(
+            delete(CompetitorSource).where(
+                CompetitorSource.competitor_id == competitor_id  # type: ignore[arg-type]
+            )
+        )
+        await session.flush()
+
+    async def count_for_competitor(
+        self, competitor_id: int, session: AsyncSession
+    ) -> int:
+        result = await session.exec(
+            select(func.count())
+            .select_from(CompetitorSource)
+            .where(CompetitorSource.competitor_id == competitor_id)
+        )
+        return result.one()
 
     async def bulk_create(
         self, sources: list[CompetitorSource], session: AsyncSession

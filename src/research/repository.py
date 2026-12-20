@@ -3,8 +3,8 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy.orm import selectinload
-from sqlmodel import col, delete, exists, func, select, update
+from sqlalchemy.orm import aliased, selectinload
+from sqlmodel import col, delete, exists, func, or_, select, update
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.auth.models import User
@@ -109,7 +109,20 @@ class JobRepository(BaseRepository[Job]):
         ends, and one being changed is passed over, so that a pause cannot miss a
         scan created alongside it.
         """
-        has_report = exists().where(col(Report.competitor_id) == col(Competitor.id))
+        # After a change of website, only a report of research asked for after
+        # the change counts: the earlier ones describe the old site (R-DIS-10).
+        asked_after_change = aliased(Job)
+        has_report = exists().where(
+            col(Report.competitor_id) == col(Competitor.id),
+            or_(
+                col(Competitor.website_changed_at).is_(None),
+                exists().where(
+                    col(asked_after_change.id) == col(Report.job_id),
+                    col(asked_after_change.created_at)
+                    > col(Competitor.website_changed_at),
+                ),
+            ),
+        )
         scanned = exists().where(
             col(Job.competitor_id) == col(Competitor.id),
             col(Job.job_type) == JobType.alert_scan,

@@ -8,6 +8,7 @@ import pytest
 PUBLIC_IP = "93.184.216.34"
 DNS = {
     "grey.com": [PUBLIC_IP],
+    "www.grey.com": [PUBLIC_IP],
     "raenest.com": [PUBLIC_IP],
     "localhost": ["127.0.0.1"],
     "internal.test": ["10.0.0.5"],
@@ -26,6 +27,16 @@ def not_found(request: httpx.Request) -> httpx.Response:
     return httpx.Response(404)
 
 
+def live_site(request: httpx.Request) -> httpx.Response:
+    """A site with no sitemap, robots.txt or llms.txt, whose pages all exist."""
+    if (
+        request.url.path in ("/robots.txt", "/llms.txt")
+        or "sitemap" in request.url.path
+    ):
+        return httpx.Response(404)
+    return httpx.Response(200)
+
+
 def make_discovery(handler=not_found, **kwargs):
     from src.competitors.discovery import SiteDiscovery
 
@@ -37,10 +48,10 @@ def make_discovery(handler=not_found, **kwargs):
 
 @pytest.fixture(autouse=True)
 def offline_discovery(app):
-    """No competitor test reaches the internet; every site answers 404."""
+    """No competitor test reaches the internet; every site is a live one."""
     from src.competitors.dependencies import get_site_discovery
 
-    app.dependency_overrides[get_site_discovery] = lambda: make_discovery()
+    app.dependency_overrides[get_site_discovery] = lambda: make_discovery(live_site)
 
 
 @pytest.fixture
@@ -68,7 +79,9 @@ def run_discovery(app, job_queue, session_factory):
         discovery = app.dependency_overrides[get_site_discovery]()
         for _, payload, _ in list(job_queue.messages):
             await CompetitorService(discovery=discovery).run_discovery(
-                uuid.UUID(payload["competitor_id"]), session_factory
+                uuid.UUID(payload["competitor_id"]),
+                payload.get("run", 0),
+                session_factory,
             )
 
     return run

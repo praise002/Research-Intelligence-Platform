@@ -4,8 +4,9 @@ import time
 import httpx
 import pytest
 
+from src.competitors.exceptions import SourceDiscoveryFailed
 from src.competitors.pipes import rank_pages
-from tests.integration.competitors.conftest import make_discovery
+from tests.integration.competitors.conftest import live_site, make_discovery
 
 PRIVATE_TARGET = "http://169.254.169.254/latest/meta-data"
 
@@ -18,17 +19,6 @@ def recording(handler):
         return handler(request)
 
     return wrapped, hosts
-
-
-async def test_discover_redirect_to_private_address_is_not_followed():
-    handler, hosts = recording(
-        lambda request: httpx.Response(302, headers={"location": PRIVATE_TARGET})
-    )
-
-    pages = await make_discovery(handler).discover("https://grey.com")
-
-    assert set(hosts) == {"grey.com"}
-    assert pages[0] == ("https://grey.com/pricing", "website")
 
 
 async def test_discover_private_sitemap_entries_are_not_fetched_or_returned():
@@ -68,14 +58,15 @@ async def test_discover_reads_pages_from_sitemap():
 
 async def test_discover_slow_site_returns_fallback_within_time_limit():
     def slow(request: httpx.Request) -> httpx.Response:
-        time.sleep(0.3)
-        return httpx.Response(404)
+        if "sitemap" in request.url.path:
+            time.sleep(0.3)
+        return live_site(request)
 
     started = time.monotonic()
     pages = await make_discovery(slow, timeout_seconds=0.5).discover("https://grey.com")
 
     assert time.monotonic() - started < 1.5
-    assert [url for url, _ in pages][0] == "https://grey.com/pricing"
+    assert [url for url, _ in pages][0] == "https://grey.com"
 
 
 async def test_discover_time_limit_covers_every_step():
@@ -85,14 +76,14 @@ async def test_discover_time_limit_covers_every_step():
         await asyncio.sleep(5)
         return httpx.Response(200, text="https://grey.com/late\n")
 
-    discovery = make_discovery(timeout_seconds=0.5)
+    discovery = make_discovery(live_site, timeout_seconds=0.5)
     discovery.async_transport = httpx.MockTransport(slow_llms)
 
     started = time.monotonic()
-    pages = await discovery.discover("https://grey.com")
+    with pytest.raises(SourceDiscoveryFailed):
+        await discovery.discover("https://grey.com")
 
     assert time.monotonic() - started < 1.5
-    assert pages[0][0] == "https://grey.com/pricing"
 
 
 async def test_discover_slow_site_keeps_pages_already_found():
@@ -315,3 +306,404 @@ def test_rank_pages_counts_english_regional_copies_once():
 
     # The plain address wins; a copy with no plain version stays.
     assert ranked == [urls[2], urls[1], urls[3]]
+
+
+# 013.1: pages that do not exist are never saved, and robots.txt is obeyed (R-DIS-1, 2, 12)
+
+
+def answering(paths: dict[str, int], robots: str | None = None):
+    """A site with no sitemap or llms.txt whose pages answer with these statuses."""
+    requested: list[str] = []
+
+    def site(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        requested.append(path)
+        if path == "/robots.txt":
+            return httpx.Response(200, text=robots) if robots else httpx.Response(404)
+        return httpx.Response(paths.get(path, 404))
+
+    return site, requested
+
+
+async def test_discover_no_sitemap_saves_only_pages_that_answer():
+    site, _ = answering({"/": 200, "/pricing": 200, "/about": 200})
+
+    pages = await make_discovery(site).discover("https://grey.com")
+
+    assert pages == [
+        ("https://grey.com", "website"),
+        ("https://grey.com/pricing", "website"),
+        ("https://grey.com/about", "website"),
+    ]
+
+
+async def test_discover_no_sitemap_and_only_the_home_page_answers_saves_it():
+    site, _ = answering({"/": 200})
+
+    pages = await make_discovery(site).discover("https://grey.com")
+
+    assert pages == [("https://grey.com", "website")]
+
+
+async def test_discover_home_page_that_refuses_robots_is_still_reached():
+    """A 403 means the site is up: the page is kept, the guessed paths that answer too."""
+    site, _ = answering({"/": 403, "/pricing": 200})
+
+    pages = await make_discovery(site).discover("https://grey.com")
+
+    assert [url for url, _ in pages] == ["https://grey.com", "https://grey.com/pricing"]
+
+
+@pytest.mark.parametrize("status", [429, 500, 503])
+async def test_discover_home_page_failing_temporarily_raises(status: int):
+    from src.competitors.exceptions import SourceDiscoveryFailed
+
+    site, _ = answering({"/": status, "/pricing": 200})
+
+    with pytest.raises(SourceDiscoveryFailed):
+        await make_discovery(site).discover("https://grey.com")
+
+
+async def test_discover_site_that_does_not_answer_raises():
+    from src.competitors.exceptions import SourceDiscoveryFailed
+
+    def down(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused")
+
+    with pytest.raises(SourceDiscoveryFailed):
+        await make_discovery(down).discover("https://grey.com")
+
+
+async def test_discover_site_where_nothing_exists_raises():
+    from src.competitors.exceptions import SourceDiscoveryFailed
+
+    site, _ = answering({})
+
+    with pytest.raises(SourceDiscoveryFailed):
+        await make_discovery(site).discover("https://grey.com")
+
+
+async def test_discover_redirect_to_private_address_raises_without_following_it():
+    from src.competitors.exceptions import SourceDiscoveryFailed
+
+    handler, hosts = recording(
+        lambda request: httpx.Response(302, headers={"location": PRIVATE_TARGET})
+    )
+
+    with pytest.raises(SourceDiscoveryFailed):
+        await make_discovery(handler).discover("https://grey.com")
+
+    assert set(hosts) == {"grey.com"}
+
+
+async def test_discover_leaves_out_sitemap_pages_that_robots_txt_forbids():
+    robots = "User-agent: *\nDisallow: /pricing\n"
+    paths = ["/pricing", "/features", "/blog"]
+    site = sitemap_site(paths)
+    requested: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested.append(request.url.path)
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text=robots)
+        return site(request)
+
+    pages = await make_discovery(handler).discover("https://grey.com")
+
+    assert [url for url, _ in pages] == [
+        "https://grey.com/features",
+        "https://grey.com/blog",
+    ]
+    assert "/pricing" not in requested
+
+
+async def test_discover_robots_rule_for_this_crawler_applies():
+    from src.config import settings
+
+    robots = f"User-agent: {settings.CRAWLER_USER_AGENT}\nDisallow: /features\n"
+    site, requested = answering(
+        {"/": 200, "/pricing": 200, "/features": 200}, robots=robots
+    )
+
+    pages = await make_discovery(site).discover("https://grey.com")
+
+    assert [url for url, _ in pages] == ["https://grey.com", "https://grey.com/pricing"]
+    assert "/features" not in requested
+
+
+async def test_discover_site_forbidding_everything_raises_and_requests_no_page():
+    from src.competitors.exceptions import SiteForbidsDiscovery
+
+    site, requested = answering(
+        {"/": 200, "/pricing": 200}, robots="User-agent: *\nDisallow: /\n"
+    )
+
+    with pytest.raises(SiteForbidsDiscovery):
+        await make_discovery(site).discover("https://grey.com")
+
+    assert not {"/", "/pricing", "/features", "/blog", "/about"} & set(requested)
+
+
+async def test_discover_robots_txt_refusing_the_request_raises():
+    from src.competitors.exceptions import SiteForbidsDiscovery
+
+    def site(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(403 if request.url.path == "/robots.txt" else 200)
+
+    with pytest.raises(SiteForbidsDiscovery):
+        await make_discovery(site).discover("https://grey.com")
+
+
+async def test_discover_when_every_listed_page_is_forbidden_the_site_is_forbidden():
+    from src.competitors.exceptions import SiteForbidsDiscovery
+
+    sitemap = sitemap_site(["/pricing"])
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nDisallow: /\n")
+        return sitemap(request)
+
+    with pytest.raises(SiteForbidsDiscovery):
+        await make_discovery(handler).discover("https://grey.com")
+
+
+# 013.4: llms.txt links in Markdown form, and a size limit (R-DIS-13)
+
+
+def llms_site(text: str):
+    """A site whose only listing is this llms.txt."""
+
+    def site(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/llms.txt":
+            return httpx.Response(200, text=text)
+        return httpx.Response(404)
+
+    return site
+
+
+async def test_discover_reads_markdown_links_in_llms_txt():
+    text = (
+        "# Grey\n\n> Payments for everyone\n\n## Docs\n\n"
+        "- [Pricing](https://grey.com/pricing): our plans\n"
+        "- [Changelog](https://grey.com/changelog)\n"
+    )
+
+    assert await found(llms_site(text)) == ["/pricing", "/changelog"]
+
+
+async def test_discover_resolves_relative_links_in_llms_txt():
+    text = "- [Pricing](/pricing)\n- [Docs](docs/start)\n- [Blog](./blog)\n"
+
+    assert await found(llms_site(text)) == ["/pricing", "/blog", "/docs/start"]
+
+
+async def test_discover_reads_markdown_links_with_titles_and_angle_brackets():
+    text = (
+        '- [Pricing](https://grey.com/pricing "Our plans")\n'
+        "- [Features](<https://grey.com/features>)\n"
+        "- [Blog](  https://grey.com/blog  )\n"
+    )
+
+    assert await found(llms_site(text)) == ["/pricing", "/features", "/blog"]
+
+
+async def test_discover_reads_several_links_on_one_line_and_bare_addresses():
+    text = (
+        "[Pricing](https://grey.com/pricing) and [Blog](https://grey.com/blog)\n"
+        "https://grey.com/changelog\n"
+    )
+
+    assert await found(llms_site(text)) == ["/pricing", "/blog", "/changelog"]
+
+
+@pytest.mark.parametrize(
+    "href",
+    [
+        "mailto:hi@grey.com",
+        "#pricing",
+        "javascript:alert(1)",
+        "ftp://grey.com/file",
+        "tel:+123",
+        "",
+    ],
+)
+async def test_discover_ignores_llms_txt_links_that_are_not_pages(href: str):
+    text = f"- [Bad]({href})\n- [Docs](https://grey.com/docs)\n"
+
+    assert await found(llms_site(text)) == ["/docs"]
+
+
+async def test_discover_reads_only_the_first_500000_bytes_of_llms_txt():
+    filler = "<!-- " + "x" * 90 + " -->\n"
+    head = "- [Pricing](https://grey.com/pricing)\n"
+    body = filler * (500_000 // len(filler) + 10)
+    text = head + body + "- [Late](https://grey.com/late)\n"
+    assert len(text.encode()) > 500_000
+
+    assert await found(llms_site(text)) == ["/pricing"]
+
+
+async def test_discover_drops_the_link_cut_by_the_llms_txt_size_limit():
+    from src.competitors.discovery import MAX_LLMS_BYTES
+
+    head = "https://grey.com/pricing\n"
+    cut = "https://grey.com/blog-archive-entry"
+    padding = "#" * (MAX_LLMS_BYTES - len(head) - 1 - 17) + "\n"
+    text = head + padding + cut + "\n"
+    # The limit falls inside the last address.
+    assert len((head + padding).encode()) + 17 == MAX_LLMS_BYTES
+
+    assert await found(llms_site(text)) == ["/pricing"]
+
+
+async def test_discover_stops_downloading_a_huge_llms_txt():
+    served = 0
+
+    def huge(request: httpx.Request) -> httpx.Response:
+        nonlocal served
+        if request.url.path != "/llms.txt":
+            return httpx.Response(404)
+
+        async def chunks():
+            nonlocal served
+            yield b"https://grey.com/pricing\n"
+            for _ in range(200):  # 20 MB offered
+                served += 1
+                yield b"#" * 100_000
+
+        return httpx.Response(200, content=chunks())
+
+    await found(huge)
+
+    assert served < 20
+
+
+# 013.5: the well-known pages are always checked, beside what the listings give (R-DIS-14)
+
+
+def listed_and_answering(listed: list[str], answering: dict[str, int], robots=None):
+    """A site whose sitemap lists `listed`; other pages answer as given."""
+    sitemap = sitemap_site(listed)
+    requested: list[str] = []
+
+    def site(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        requested.append(path)
+        if path == "/robots.txt" and robots:
+            return httpx.Response(200, text=robots)
+        if path in answering:
+            return httpx.Response(answering[path])
+        return sitemap(request)
+
+    return site, requested
+
+
+FILLER = [f"/customers/story-{n}" for n in range(40)]
+
+
+async def test_discover_adds_a_pricing_page_the_sitemap_did_not_list():
+    """AC-DIS-12: a large site's sitemap was read in part, or lacks the page."""
+    site, _ = listed_and_answering(FILLER, {"/pricing": 200})
+
+    paths = await found(site)
+
+    assert paths[0] == "/pricing"
+    assert len(paths) == 10
+
+
+async def test_discover_adds_the_home_page_and_guessed_paths_that_answer():
+    site, _ = listed_and_answering(
+        FILLER, {"/": 200, "/pricing": 200, "/features": 200, "/blog": 200}
+    )
+
+    paths = await found(site)
+
+    assert paths[:4] == ["", "/pricing", "/features", "/blog"]  # "" is the home page
+
+
+async def test_discover_lists_the_home_page_once_when_the_sitemap_has_it_too():
+    site, _ = listed_and_answering(["/", "/docs"], {"/": 200})
+
+    paths = await found(site)
+
+    assert len([p for p in paths if p in ("", "/")]) == 1
+
+
+async def test_discover_leaves_out_well_known_pages_that_do_not_exist():
+    site, _ = listed_and_answering(FILLER, {"/pricing": 200, "/about": 404})
+
+    paths = await found(site)
+
+    assert "/about" not in paths
+    assert "/features" not in paths
+
+
+async def test_discover_lists_a_well_known_page_once_when_the_sitemap_has_it_too():
+    site, _ = listed_and_answering(["/pricing", "/docs"], {"/pricing": 200})
+
+    paths = await found(site)
+
+    assert paths.count("/pricing") == 1
+    assert "/docs" in paths
+
+
+async def test_discover_does_not_add_a_well_known_page_robots_txt_forbids():
+    site, requested = listed_and_answering(
+        FILLER, {"/pricing": 200}, robots="User-agent: *\nDisallow: /pricing\n"
+    )
+
+    paths = await found(site)
+
+    assert "/pricing" not in paths
+    assert "/pricing" not in requested
+
+
+@pytest.mark.parametrize("status", [429, 503])
+async def test_discover_keeps_the_listed_pages_when_the_home_page_fails(status: int):
+    site, _ = listed_and_answering(["/docs", "/changelog"], {"/": status})
+
+    paths = await found(site)
+
+    assert paths == ["/changelog", "/docs"]
+
+
+async def test_discover_keeps_the_listed_pages_when_the_site_stops_answering():
+    sitemap = sitemap_site(["/docs"])
+    calls = 0
+
+    def flaky(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        if request.url.path in ("/", "/pricing", "/features", "/blog", "/about"):
+            raise httpx.ConnectError("refused")
+        calls += 1
+        return sitemap(request)
+
+    assert await found(flaky) == ["/docs"]
+    assert calls
+
+
+async def test_discover_well_known_pages_found_beside_a_listing_are_not_guesses():
+    """R-DIS-6: a search with a listing may replace the saved pages."""
+    site, _ = listed_and_answering(["/docs"], {"/pricing": 200})
+
+    pages = await make_discovery(site).discover("https://grey.com")
+
+    assert pages.guessed is False
+
+
+async def test_discover_does_not_save_or_request_an_llms_txt_page_robots_txt_forbids():
+    """R-DIS-12 for the llms.txt step."""
+    requested: list[str] = []
+    llms = llms_site("- [Pricing](https://grey.com/pricing)\n- [Docs](/docs)\n")
+
+    def site(request: httpx.Request) -> httpx.Response:
+        requested.append(request.url.path)
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nDisallow: /pricing\n")
+        return llms(request)
+
+    paths = await found(site)
+
+    assert paths == ["/docs"]
+    assert "/pricing" not in requested

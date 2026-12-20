@@ -40,7 +40,7 @@ async def test_get_competitor_returns_sources(auth_client: AsyncClient, run_disc
     body = response.json()["data"]
     assert body["discovery_status"] == "ready"
     assert "https://grey.com/pricing" in [s["url"] for s in body["sources"]]
-    assert len(body["sources"]) == 4
+    assert len(body["sources"]) == 5  # the home page and four common paths
 
 
 async def test_update_competitor_returns_sources(
@@ -55,7 +55,7 @@ async def test_update_competitor_returns_sources(
 
     assert response.status_code == 200
     assert response.json()["data"]["name"] == "Grey Inc"
-    assert len(response.json()["data"]["sources"]) == 4
+    assert len(response.json()["data"]["sources"]) == 5
 
 
 async def test_delete_competitor_removes_it(auth_client: AsyncClient):

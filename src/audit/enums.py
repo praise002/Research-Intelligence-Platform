@@ -14,6 +14,7 @@ class UserAction(StrEnum):
     competitor_created = "competitor.created"
     competitor_updated = "competitor.updated"
     competitor_deleted = "competitor.deleted"
+    competitor_rediscovery_requested = "competitor.rediscovery_requested"
     research_requested = "research.requested"
     schedule_updated = "schedule.updated"
     report_rated = "report.rated"

@@ -152,6 +152,10 @@ class Settings(BaseSettings):
     LLM_TIMEOUT: int = 60
     SERPER_TIMEOUT: int = 30
     DISCOVERY_TIMEOUT_SECONDS: float = 120  # page discovery job, overall
+    DISCOVERY_STALE_MINUTES: int = Field(
+        default=15, ge=1
+    )  # a search this old is taken to be lost, so it may be asked again
+    DISCOVERY_REQUESTS_PER_MINUTE: int = Field(default=5, ge=1)  # per address
 
     # ── Research agent
     MAX_RESEARCH_LOOPS: int = 3

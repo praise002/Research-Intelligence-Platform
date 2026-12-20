@@ -90,7 +90,9 @@ def build_dispatcher(redis: Redis, queue: JobQueue) -> JobDispatcher:
                 await asyncio.to_thread(wait_for_all_tracers)
 
     async def discovery(message: DiscoveryMessage) -> None:
-        await CompetitorService().run_discovery(message.competitor_id, session_factory)
+        await CompetitorService().run_discovery(
+            message.competitor_id, message.run, session_factory
+        )
 
     async def report_delivery(message: ReportDeliveryMessage) -> None:
         await ReportDeliveryService().deliver(message.report_id, session_factory)
