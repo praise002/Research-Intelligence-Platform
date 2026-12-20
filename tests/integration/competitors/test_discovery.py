@@ -707,3 +707,33 @@ async def test_discover_does_not_save_or_request_an_llms_txt_page_robots_txt_for
 
     assert paths == ["/docs"]
     assert "/pricing" not in requested
+
+
+async def test_discover_obeys_the_robots_txt_of_another_host_a_sitemap_lists():
+    """R-DIS-12: each host has its own rules, and a listed subdomain is a host."""
+    sitemap = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+        "<url><loc>https://grey.com/pricing</loc></url>"
+        "<url><loc>https://docs.grey.com/guide/private</loc></url>"
+        "<url><loc>https://docs.grey.com/guide/public</loc></url>"
+        "</urlset>"
+    )
+    requested: list[tuple[str, str]] = []
+
+    def site(request: httpx.Request) -> httpx.Response:
+        # The transport connects to the checked address, so the name is the header.
+        host, path = request.headers["host"], request.url.path
+        requested.append((host, path))
+        if (host, path) == ("docs.grey.com", "/robots.txt"):
+            return httpx.Response(200, text="User-agent: *\nDisallow: /guide/private\n")
+        if (host, path) == ("grey.com", "/sitemap.xml"):
+            return httpx.Response(200, text=sitemap)
+        return httpx.Response(404)
+
+    pages = await make_discovery(site).discover("https://grey.com")
+
+    urls = [url for url, _ in pages]
+    assert "https://docs.grey.com/guide/public" in urls
+    assert "https://docs.grey.com/guide/private" not in urls
+    assert ("docs.grey.com", "/guide/private") not in requested

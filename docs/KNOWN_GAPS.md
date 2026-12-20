@@ -298,6 +298,17 @@ Detail and proposed fixes are in [the feature plans](plans/README.md).
 | G-148 | The move to integer keys rewrites and locks every table | Run it before there is traffic |
 | G-149 | No speed gain from the integer keys has been measured | Measure filtering before adding indexes |
 
+## Finding pages again (spec 013)
+
+| # | Gap or choice | Effect |
+|---|---|---|
+| G-150 | A site that answers 200 to every address (a "soft 404", e.g. usesupportiq.com, whose pages and `/sitemap.xml` all return the same app page) gets the home page and all four guessed paths saved, as if they existed. Seen on the real site 2026-12-20 | Research reads the same page five times |
+| G-151 | Pages on another domain are saved if the site lists them: groovehq.com (now Helply) saved `https://helply.com` among its five pages | Research treats it as the competitor's own page |
+| G-152 | The rate limit on `POST /competitors/{id}/discover` is per client address, not per user, and refused requests count | Users behind one address share 5 a minute |
+| G-153 | The scan hold after a change of website compares a job's database time with the application clock | A scan may start or wait one tick early or late |
+| G-154 | Only the development queue (Celery and Redis) was tried with real sites, 2026-12-20; real QStash needs a public address (007.7) | Signed delivery, retries and deduplication of numbered searches are unproven in production |
+| G-155 | Real discovery takes 25 to 51 seconds a site; Giga once hit a TLS handshake timeout on a sitemap URL and was still found | Well inside the 120 seconds, but slow sites will use more of it |
+
 ## Recorded elsewhere
 
 - Product limits: the `Known gaps` section of each [feature story](features/).

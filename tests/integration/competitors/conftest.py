@@ -9,6 +9,7 @@ PUBLIC_IP = "93.184.216.34"
 DNS = {
     "grey.com": [PUBLIC_IP],
     "www.grey.com": [PUBLIC_IP],
+    "docs.grey.com": [PUBLIC_IP],
     "raenest.com": [PUBLIC_IP],
     "localhost": ["127.0.0.1"],
     "internal.test": ["10.0.0.5"],
