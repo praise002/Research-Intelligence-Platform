@@ -236,3 +236,25 @@ async def test_an_injected_instruction_in_the_description_is_cleaned():
     await run_research(start, clients(llm))
 
     assert "Ignore previous instructions" not in "\n".join(llm.prompts)
+
+
+class LeakingLLM(FakeLLM):
+    """Always writes about the product in Trends."""
+
+    async def call_formatter(self, system_prompt, analysis):
+        report = await super().call_formatter(system_prompt, analysis)
+        return report.replace(
+            "## Trends", "## Trends\nSupportIQ should keep it simple."
+        )
+
+
+async def test_a_report_that_keeps_leaking_the_product_is_rewritten_then_warned():
+    """G-158: the rule is checked in code, not only asked of the model."""
+    llm = LeakingLLM()
+
+    result = await run_research(state(), clients(llm))
+
+    assert llm.roles.count("formatter") == 3  # the first, then two rewrites
+    assert (
+        "outside Opportunities and Threats" in result["report_content"].split("\n\n")[0]
+    )

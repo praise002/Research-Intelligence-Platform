@@ -72,6 +72,32 @@ def check_required_sections(report: str) -> tuple[bool, str]:
     return True, ""
 
 
+def check_product_sections(
+    report: str, product_name: str, own_numbers: set[int]
+) -> tuple[bool, str]:
+    """
+    Only Opportunities and Threats may mention the user's product or cite its
+    sources (G-157, G-158). The sources list is left out of the check.
+    """
+    allowed = ("opportunities", "threats")
+    name = product_name.lower()
+    heading = ""
+    for line in _body(report).splitlines():
+        if line.startswith("#"):
+            heading = line.lstrip("#").strip().lower()
+            continue
+        if any(heading.startswith(section) for section in allowed):
+            continue
+        cited = {int(n) for n in re.findall(r"\[(\d+)\]", line)}
+        if name in line.lower() or cited & own_numbers:
+            log.warning("guardrail.output.product_outside_sections")
+            return False, (
+                "The product is mentioned outside Opportunities and Threats: "
+                "describe only the competitor in the other sections"
+            )
+    return True, ""
+
+
 def check_source_count(source_count: int) -> tuple[bool, str]:
     """
     Unlike the other three, this is a WARNING not a FAIL.
@@ -94,7 +120,10 @@ def check_source_count(source_count: int) -> tuple[bool, str]:
 
 
 def run_all_output_guards(
-    report: str, source_count: int
+    report: str,
+    source_count: int,
+    product_name: str | None = None,
+    own_numbers: set[int] | None = None,
 ) -> tuple[list[str], list[str]]:
     """
     (failures, warnings). A failure is worth another attempt at the report; a
@@ -104,6 +133,10 @@ def run_all_output_guards(
     failures = [
         msg for passed, msg in (check(report) for check in checks) if not passed
     ]
+    if product_name and own_numbers:
+        passed, message = check_product_sections(report, product_name, own_numbers)
+        if not passed:
+            failures.append(message)
     count_ok, count_message = check_source_count(source_count)
     warnings = [] if count_ok else [count_message]
     log.info("guardrail.output.checked", failures=failures, warning_count=len(warnings))

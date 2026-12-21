@@ -190,6 +190,13 @@ def add_sources_section(report: str, sources: list[Source]) -> str:
     return f"{section}\n\n### Your product\n{yours}" if yours else section
 
 
+def _own_numbers(state: ResearchState) -> tuple[str | None, set[int]]:
+    """The product's name and the numbers its sources carry in the report."""
+    start = len(state["validated_sources"])
+    count = len(own_sources(state))
+    return _product_name(state), set(range(start + 1, start + count + 1))
+
+
 def _product_name(state: ResearchState) -> str | None:
     """The product's name, only when there is something known about it."""
     product = state.get("product")
@@ -603,7 +610,9 @@ class ResearchNodes:
         asks for another attempt while any are left (R-PIP-9).
         """
         failures, _ = run_all_output_guards(
-            state["report_content"], len(state["validated_sources"])
+            state["report_content"],
+            len(state["validated_sources"]),
+            *_own_numbers(state),
         )
         prompt = build_evaluation_prompt(report=state["report_content"])
         try:
