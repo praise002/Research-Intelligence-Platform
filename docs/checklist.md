@@ -491,7 +491,7 @@ service layer; API reference; security; third-party services; edge cases; known 
 
 ## Spec 015: Your products in the report
 
-- [ ] **015.1 The product**
+- [x] **015.1 The product**
   Becomes usable: the user creates, lists, changes and deletes products, each with a website and a description.
   Spec ref: R-PRD-1 to 3, 9; AC-PRD-1 to 6, 12
   Build: a `product` table (one migration); the routes; the plan limit (`FREE_PRODUCTS` 1, `PAID_PRODUCTS` 5) and its place in the plan summary; the public-address check; audit by field name; data export and erasure.
@@ -641,3 +641,4 @@ service layer; API reference; security; third-party services; edge cases; known 
 - Spec 015 (2026-12-21) approved: the user's own product (SupportIQ) enters reports through a website and a typed description; only Opportunities and Threats change; one product per user; a threat is a cheaper competitor or a feature the product's facts do not mention (G-156).
 - Spec 015 revised (2026-12-21): one product per user became several; a product has many competitors and each competitor belongs to one product. 015.1 to 015.5 replace the earlier four slices. Approval is needed again.
 - Spec 015 (revised) approved 2026-12-21.
+- Spec 015.1 (2026-12-21): the `product` table and `/api/v1/products` (add, list, get, change, delete), a plan limit of `FREE_PRODUCTS` 1 and `PAID_PRODUCTS` 5 counted under the user's row lock, `products_used` and `products_allowed` in `/profile/usage`, audit rows `product.created`, `product.updated` (field names only) and `product.deleted`, and products in the data export and the erasure. `clean_name` and `clean_web_address` moved to `src/utils/text.py` so competitors and products share them. Migration `a6c8e0b2d4f7`. Nothing yet attaches a competitor to a product (015.2).

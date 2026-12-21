@@ -9,6 +9,8 @@ class UsageRead(BaseModel):
     """GET /profile/usage"""
 
     plan: UserPlan
+    products_used: int
+    products_allowed: int
     competitors_used: int
     competitors_allowed: int
     runs_used: int

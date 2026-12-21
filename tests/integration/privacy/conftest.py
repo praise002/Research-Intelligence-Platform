@@ -54,6 +54,14 @@ def seed(db_session):
             await db_session.flush()
             return row
 
+        product = await add(
+            m.Product(
+                user_id=user.id,
+                name=f"Mine {tag}",
+                website=f"https://{tag}.mine.example",
+                description=f"What we sell {tag}",
+            )
+        )
         competitor = await add(
             m.Competitor(
                 user_id=user.id,
@@ -121,6 +129,7 @@ def seed(db_session):
         await db_session.commit()
         return {
             "tag": tag,
+            "product": product,
             "competitor": competitor,
             "page": page,
             "done": done,

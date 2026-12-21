@@ -14,6 +14,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from src.alerts.models import Alert
 from src.auth.models import User
 from src.competitors.models import Competitor
+from src.products.models import Product
 from src.reports.models import Report
 from src.research.enums import JobStatus
 from src.research.models import Job, JobCheckpoint, QueryCacheEntry, SourceEmbedding
@@ -56,6 +57,14 @@ class AccountRepository:
             .execution_options(populate_existing=True)
         )
         return result.first()
+
+    async def list_products(self, user_id: int, session: AsyncSession) -> list[Product]:
+        result = await session.exec(
+            select(Product)
+            .where(Product.user_id == user_id)
+            .order_by(col(Product.created_at), col(Product.id))
+        )
+        return list(result.all())
 
     async def list_competitors(
         self, user_id: int, session: AsyncSession

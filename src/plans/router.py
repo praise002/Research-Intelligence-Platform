@@ -23,7 +23,7 @@ router = APIRouter()
     response_model=ApiResponse[UsageRead],
     summary="Read my plan usage",
     description=(
-        "Your plan, the competitors you track and may track, and today's research "
+        "Your plan, the products and competitors you have and may have, and today's research "
         "runs. A day is 24 hours from the first run; `resets_at` is when it ends."
     ),
     responses={

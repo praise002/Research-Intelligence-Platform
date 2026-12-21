@@ -11,6 +11,7 @@ from src.db.keys import Keyed
 if TYPE_CHECKING:
     from src.alerts.models import Alert
     from src.competitors.models import Competitor
+    from src.products.models import Product
     from src.reports.models import Feedback, Report
     from src.research.models import Job
     from src.schedule.models import Schedule
@@ -52,6 +53,10 @@ class User(Keyed, table=True):
     admin_reason: str | None = Field(default=None, max_length=500)
 
     # one-to-many — cascade lives here, on the "one" side
+    products: list["Product"] | None = Relationship(
+        back_populates="user",
+        sa_relationship_kwargs={"cascade": "all, delete-orphan"},
+    )
     competitors: list["Competitor"] | None = Relationship(
         back_populates="user",
         sa_relationship_kwargs={"cascade": "all, delete-orphan"},

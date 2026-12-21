@@ -15,6 +15,7 @@ from src.exceptions import NotFound
 from src.privacy.pipes import erase_after
 from src.privacy.repository import AccountRepository
 from src.privacy.schemas import AccountExport, DeletionRead, ProfileExport
+from src.products.schemas import ProductRead
 from src.reports.schemas import ReportRead
 from src.research.schemas import JobStatusRead
 from src.schedule.schemas import ScheduleRead
@@ -31,6 +32,7 @@ class AccountService:
         if user is None:
             raise NotFound("Profile not found")
         schedule = await self.repo.get_schedule(user_id, session)
+        products = await self.repo.list_products(user_id, session)
         competitors = await self.repo.list_competitors(user_id, session)
         jobs = await self.repo.list_jobs(user_id, session)
         reports = await self.repo.list_reports(user_id, session)
@@ -39,6 +41,7 @@ class AccountService:
             exported_at=datetime.now(UTC),
             profile=ProfileExport.model_validate(user, from_attributes=True),
             schedule=schedule and ScheduleRead.model_validate(schedule),
+            products=[ProductRead.model_validate(row) for row in products],
             competitors=[CompetitorRead.model_validate(row) for row in competitors],
             jobs=[JobStatusRead.model_validate(row) for row in jobs],
             reports=[ReportRead.model_validate(row) for row in reports],

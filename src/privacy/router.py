@@ -30,7 +30,7 @@ _errors = {
     response_model=ApiResponse[AccountExport],
     summary="Export my data",
     description=(
-        "Your profile, schedule, competitors and their pages, research jobs, "
+        "Your profile, schedule, products, competitors and their pages, research jobs, "
         "reports with ratings, and alerts, as one JSON file."
     ),
     responses=_errors,

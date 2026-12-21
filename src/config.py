@@ -204,7 +204,9 @@ class Settings(BaseSettings):
     DELIVERY_SWEEP_AFTER_SECONDS: int = 900  # longer than the normal retries take
 
     # ── Rate limits
-    # Per plan (spec 011): competitors kept, and research runs a user starts a day.
+    # Per plan (spec 011): products and competitors kept, and research runs a user starts a day.
+    FREE_PRODUCTS: int = Field(default=1, ge=0)
+    PAID_PRODUCTS: int = Field(default=5, ge=0)
     FREE_COMPETITORS: int = Field(default=3, ge=0)
     PAID_COMPETITORS: int = Field(default=15, ge=0)
     FREE_RUNS_PER_DAY: int = Field(default=5, ge=0)

@@ -53,7 +53,7 @@ each with its own pages, reports and alerts.
 | R-PRD-7 | The competitor limit of the plan still counts all of a user's competitors, whatever their product |
 | R-PRD-8 | Existing competitors are kept: the migration gives each user who has competitors one product, named from their `company` (or "My product"), and attaches every competitor to it |
 | R-PRD-9 | A change to a product is recorded in the audit log by field name, and products are part of the user's data export and are erased with the account |
-| R-PRD-10 | When research starts and the competitor's product has a `website`, up to 3 pages of that site are chosen by the same discovery as a competitor's (specs 013 and 014), then read like any page |
+| R-PRD-10 | When research starts and the competitor's product has a `website`, up to 3 pages of that site are chosen by the same discovery as a competitor's (specs 013 and 014), then read like any page. Every fetch of the product's site goes through `src/providers/safe_http.py`, which checks the address again |
 | R-PRD-11 | The chosen pages are cached for 24 hours per product and address, and the cache key carries only the product's `uuid`. A change of `website` starts from nothing |
 | R-PRD-12 | A site that cannot be reached or read never fails research: the run goes on without those pages, with a warning in the report |
 | R-PRD-13 | The product's pages and description are never counted as sources about the competitor: they do not count toward "enough sources", and the relevance check does not judge them |

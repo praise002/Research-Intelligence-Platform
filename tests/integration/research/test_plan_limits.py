@@ -134,6 +134,8 @@ async def test_usage_matches_what_was_used(
         "plan": "free",
         "competitors_used": 2,
         "competitors_allowed": settings.FREE_COMPETITORS,
+        "products_used": 0,
+        "products_allowed": settings.FREE_PRODUCTS,
         "runs_used": 0,
         "runs_allowed": settings.FREE_RUNS_PER_DAY,
         "runs_remaining": settings.FREE_RUNS_PER_DAY,

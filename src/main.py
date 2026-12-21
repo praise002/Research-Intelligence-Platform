@@ -20,6 +20,7 @@ from src.middleware import register_middleware
 from src.monitoring import init_sentry
 from src.plans.router import router as plans_router
 from src.privacy.router import router as privacy_router
+from src.products.router import router as products_router
 from src.profile.router import router as profile_router
 from src.providers.redis_client import create_redis
 from src.reports.router import router as reports_router
@@ -75,6 +76,9 @@ app.include_router(auth_router, prefix=f"/api/{VERSION}/auth", tags=["Auth"])
 app.include_router(profile_router, prefix=f"/api/{VERSION}/profile", tags=["Profile"])
 app.include_router(privacy_router, prefix=f"/api/{VERSION}/profile", tags=["Profile"])
 app.include_router(plans_router, prefix=f"/api/{VERSION}/profile", tags=["Profile"])
+app.include_router(
+    products_router, prefix=f"/api/{VERSION}/products", tags=["Products"]
+)
 app.include_router(
     competitors_router, prefix=f"/api/{VERSION}/competitors", tags=["Competitors"]
 )

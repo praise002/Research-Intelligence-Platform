@@ -9,6 +9,7 @@ URL = "/api/v1/profile/export"
 # this test until it is placed.
 EXPORTED = {
     "user",
+    "product",
     "competitor",
     "competitorsource",
     "schedule",
@@ -55,6 +56,10 @@ async def test_export_holds_everything_of_the_user_and_nothing_else(
     assert data["profile"]["id"] == user_id
     assert data["profile"]["email"] == "ada@example.com"
     assert data["schedule"]["status"] == "active"
+    [product] = data["products"]
+    assert product["id"] == str(mine["product"].uuid)
+    assert product["name"] == mine["product"].name
+    assert product["description"] == mine["product"].description
     [competitor] = data["competitors"]
     assert competitor["id"] == str(mine["competitor"].uuid)
     assert [page["url"] for page in competitor["sources"]] == [mine["page"].url]
@@ -77,7 +82,10 @@ async def test_export_of_a_new_account_is_empty(auth_client: AsyncClient):
     data = (await auth_client.get(URL)).json()["data"]
 
     assert data["schedule"] is None
-    assert [data[key] for key in ("competitors", "jobs", "reports", "alerts")] == [
+    assert [
+        data[key] for key in ("products", "competitors", "jobs", "reports", "alerts")
+    ] == [
+        [],
         [],
         [],
         [],

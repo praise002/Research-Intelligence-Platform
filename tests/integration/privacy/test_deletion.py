@@ -173,7 +173,7 @@ async def test_run_erases_only_the_account_that_asked(
     await clean(datetime.now(UTC) + GRACE + timedelta(minutes=1))
 
     assert await get(session_factory, User, other_user.id) is not None
-    for table in ("competitor", "report", "feedback", "alert", "schedule"):
+    for table in ("product", "competitor", "report", "feedback", "alert", "schedule"):
         assert await count(table) == 1
 
 

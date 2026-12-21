@@ -5,41 +5,17 @@ from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
-    HttpUrl,
     field_validator,
 )
 
 from src.competitors.enums import DiscoveryStatus, SourceType
 from src.schemas import PublicId
-from src.utils.text import remove_control_characters
+from src.utils.text import clean_name, clean_web_address
 
 
 class CompetitorBase(BaseModel):
     name: str
     main_url: str
-
-
-def _clean_name(value: str) -> str:
-    value = remove_control_characters(value).strip()
-    if not value:
-        raise ValueError("Name cannot be blank")
-    return value
-
-
-def _clean_url(value: str) -> str:
-    value = value.strip().rstrip("/")
-    if not value:
-        raise ValueError("URL cannot be blank")
-    # Add https:// if no scheme provided so grey.com becomes https://grey.com
-    if not value.startswith(("http://", "https://")):
-        value = f"https://{value}"
-    try:
-        HttpUrl(value)
-    except ValueError as exc:
-        raise ValueError(
-            "Please provide a valid URL e.g. grey.com or https://grey.com"
-        ) from exc
-    return value
 
 
 class CompetitorCreate(BaseModel):
@@ -49,12 +25,12 @@ class CompetitorCreate(BaseModel):
     @field_validator("name")
     @classmethod
     def name_must_not_be_blank(cls, v: str) -> str:
-        return _clean_name(v)
+        return clean_name(v)
 
     @field_validator("main_url")
     @classmethod
     def clean_and_validate_url(cls, v: str) -> str:
-        return _clean_url(v)
+        return clean_web_address(v)
 
 
 class CompetitorUpdate(BaseModel):
@@ -68,14 +44,14 @@ class CompetitorUpdate(BaseModel):
     def name_must_not_be_blank(cls, v: str | None) -> str:
         if v is None:
             raise ValueError("Name cannot be null")
-        return _clean_name(v)
+        return clean_name(v)
 
     @field_validator("main_url")
     @classmethod
     def clean_and_validate_url(cls, v: str | None) -> str:
         if v is None:
             raise ValueError("URL cannot be null")
-        return _clean_url(v)
+        return clean_web_address(v)
 
 
 class CompetitorSourceRead(BaseModel):

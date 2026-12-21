@@ -6,6 +6,7 @@ from pydantic import BaseModel
 
 from src.alerts.schemas import AlertRead
 from src.competitors.schemas import CompetitorRead
+from src.products.schemas import ProductRead
 from src.profile.schemas import ProfileResponse
 from src.reports.schemas import ReportRead
 from src.research.schemas import JobStatusRead
@@ -29,6 +30,7 @@ class AccountExport(BaseModel):
     exported_at: datetime
     profile: ProfileExport
     schedule: ScheduleRead | None  # null if none was ever saved
+    products: list[ProductRead]
     competitors: list[CompetitorRead]
     jobs: list[JobStatusRead]
     reports: list[ReportRead]  # each with its rating

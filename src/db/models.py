@@ -11,6 +11,7 @@ from src.audit.models import AdminAuditLog, AuditLog
 from src.auth.models import User
 from src.competitors.models import Competitor, CompetitorSource
 from src.costs.models import MonthlyUsage
+from src.products.models import Product
 from src.reports.models import Feedback, Report
 from src.research.models import Job, JobCheckpoint, QueryCacheEntry, SourceEmbedding
 from src.schedule.models import Schedule
@@ -20,6 +21,7 @@ __all__ = [
     "AdminUser",
     "AuditLog",
     "AdminAuditLog",
+    "Product",
     "Competitor",
     "CompetitorSource",
     "Alert",
