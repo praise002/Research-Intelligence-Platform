@@ -64,7 +64,7 @@ Numbers come from one evaluation run and three real reports about one competitor
 | A citation or address that does not exist | Code removes it (`remove_unsupported_citations`) | Removed |
 | A report too short, uncited or missing a section | Output rules | Rewritten with the feedback, up to 2 times, then returned with a warning |
 | A weak report | The grader (average of coverage, accuracy, actionability, structure under 4.0) | Rewritten; ungraded reports are returned with a warning |
-| The product leaking into other sections, or its page cited for the competitor | The report and analysis prompts (G-157) | Fixed on the one real run since; prompt text is tested |
+| The product leaking into other sections, or its page cited for the competitor | The report and analysis prompts (G-157), then a code check on the finished report (G-158) | Rewritten up to 2 times, then returned with a warning |
 | The product's site cannot be read | Treated as a warning, never a failure (R-PRD-12) | Report goes on, with a warning |
 | Nothing known about the product | A "Describe your product" warning (R-PRD-18) | Prompts as before |
 | The writer model fails | Retries with backoff, then the backup model | Report from the backup; the model used is not shown (G-107) |
@@ -118,7 +118,7 @@ Every run with real model calls needs the owner's go-ahead and a cost estimate.
 
 1. **Re-check the two checks on a full real run and on the 2026-11-29 blind cases.** Both now use a stronger model (G-114, G-115); the evidence is three and two saved inputs, not a rate.
 2. **Wrong-company sources** can still pass when a page is about another product with the same name and a plausible text. A check against the competitor's own pages is not built.
-3. **Cost and time per report** need a measured number before a plan price is set.
+3. **Cost per report** is measured for model calls only. Search and page-reading prices are not in it, and it covers one competitor set.
 4. **Real baseline.** More competitors than Giga, read by a person, and a human-checked faithfulness bar (G-105).
 5. **The product's wider facts.** The SupportIQ PRD (revenue signals, voice, WhatsApp, outcome pricing, African market) goes beyond what its public site says. The agent can only use what the user writes in the description or what the site shows, so a longer description is the way to give it more.
 
