@@ -12,12 +12,25 @@ from src.competitors.models import Competitor
 from src.competitors.repository import CompetitorRepository
 from tests.integration.competitors.conftest import make_discovery
 from tests.integration.competitors.test_discovery import sitemap_site
+from tests.integration.products.conftest import ensure_product
 
 URL = "/api/v1/competitors"
 
 
-async def add(client: AsyncClient, name: str = "Grey", main_url: str = "grey.com"):
-    return await client.post(URL, json={"name": name, "main_url": main_url})
+async def add(
+    client: AsyncClient,
+    name: str = "Grey",
+    main_url: str = "grey.com",
+    product_id: str | None = None,
+):
+    return await client.post(
+        URL,
+        json={
+            "product_id": product_id or await ensure_product(client),
+            "name": name,
+            "main_url": main_url,
+        },
+    )
 
 
 async def test_add_competitor_returns_before_discovery(auth_client: AsyncClient):
@@ -84,7 +97,9 @@ async def test_add_competitor_lost_race_returns_409(auth_client: AsyncClient):
     """The read-then-write check can be passed by two requests; the database must refuse."""
     await add(auth_client)
 
-    with patch.object(CompetitorRepository, "get_by_name_and_user", return_value=None):
+    with patch.object(
+        CompetitorRepository, "get_by_name_and_product", return_value=None
+    ):
         response = await add(auth_client)
 
     assert response.status_code == 409
@@ -102,7 +117,11 @@ async def test_update_competitor_to_taken_name_returns_409(auth_client: AsyncCli
 async def test_add_competitor_concurrent_duplicates_create_one(
     committing_client: AsyncClient,
 ):
-    responses = await asyncio.gather(*(add(committing_client) for _ in range(5)))
+    product_id = await ensure_product(committing_client)
+
+    responses = await asyncio.gather(
+        *(add(committing_client, product_id=product_id) for _ in range(5))
+    )
 
     assert sorted(r.status_code for r in responses) == [201, 409, 409, 409, 409]
     assert (await committing_client.get(URL)).json()["meta"]["total"] == 1
@@ -198,7 +217,12 @@ async def test_add_competitor_saves_its_most_useful_pages(
     app.dependency_overrides[get_site_discovery] = lambda: make_discovery(site)
 
     response = await auth_client.post(
-        URL, json={"name": "Grey", "main_url": "https://grey.com"}
+        URL,
+        json={
+            "product_id": await ensure_product(auth_client),
+            "name": "Grey",
+            "main_url": "https://grey.com",
+        },
     )
 
     assert response.status_code == 201

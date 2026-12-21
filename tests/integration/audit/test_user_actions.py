@@ -5,12 +5,30 @@ import uuid
 import pytest
 from httpx import AsyncClient
 
+from tests.integration.products.conftest import ensure_product
+
 COMPETITORS = "/api/v1/competitors"
+
+
+@pytest.fixture
+def entries(entries):
+    """The competitor rows only: the product `ensure_product` makes is not the test's."""
+
+    async def read(admin: bool = False) -> list:
+        rows = await entries(admin)
+        return [row for row in rows if not row.action.startswith("product.")]
+
+    return read
 
 
 async def add_competitor(client: AsyncClient, name: str = "Grey") -> str:
     response = await client.post(
-        COMPETITORS, json={"name": name, "main_url": "grey.com"}
+        COMPETITORS,
+        json={
+            "product_id": await ensure_product(client),
+            "name": name,
+            "main_url": "grey.com",
+        },
     )
     assert response.status_code == 201, response.text
     return response.json()["data"]["id"]
@@ -50,7 +68,12 @@ async def test_refused_requests_are_not_recorded(auth_client: AsyncClient, entri
     await add_competitor(auth_client)
 
     again = await auth_client.post(
-        COMPETITORS, json={"name": "Grey", "main_url": "grey.com"}
+        COMPETITORS,
+        json={
+            "product_id": await ensure_product(auth_client),
+            "name": "Grey",
+            "main_url": "grey.com",
+        },
     )
     missing = await auth_client.delete(f"{COMPETITORS}/{uuid.uuid4()}")
 

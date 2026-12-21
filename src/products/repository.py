@@ -1,3 +1,5 @@
+import uuid
+
 from sqlmodel import func, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -10,6 +12,16 @@ class ProductRepository(BaseRepository[Product]):
 
     def __init__(self) -> None:
         super().__init__(Product)
+
+    async def lock(self, public_id: uuid.UUID, session: AsyncSession) -> Product | None:
+        """Held until the transaction ends, so adding and deleting take turns."""
+        result = await session.exec(
+            select(Product)
+            .where(Product.uuid == public_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return result.first()
 
     async def list_by_user(
         self, user_id: int, limit: int, offset: int, session: AsyncSession

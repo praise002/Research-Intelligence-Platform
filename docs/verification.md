@@ -1,76 +1,64 @@
 # Verification Report
 
-**Scope:** spec 015, slice 015.1 (the product), uncommitted: the new `src/products/` domain, migration
-`a6c8e0b2d4f7`, and the edits to plans, audit actions, the user model, privacy export, config, route and error
-registration, the shared text helpers, and their tests. Specs 013 and 014 were verified and committed earlier.
+**Scope:** spec 015, slices 015.2 (competitors belong to a product), 015.3 (read a product's site), 015.4 (use it in the report), and the uncommitted changes around them (015.5 docs, test adjustments)
 **Date:** 2026-12-21
 **Blockers:** 0
 **Major:** 0
 **Minor:** 3
 **Verdict:** PASS
-**Not verified:** the new routes over HTTP in the running dev app. The dev database does not have the new
-migration yet, and the app container has the old code. The routes were exercised through the test client
-against real Postgres and Redis.
+**Not verified:** Real research against live model services (spends credits): whether the model writes sound Opportunities and Threats and the "your pages do not mention it" wording is checked on prompt text only. The 015.4 code was not exercised on the dev app over HTTP.
 
 ## Findings
 
 | # | Severity | Location | Finding | Why it matters | Remediation |
 |---|---|---|---|---|---|
-| 1 | minor | `tests/integration/products/test_products.py` | Paging is tested with `limit` only; `offset` has no test | A mistake in `offset` would show only for users with several products | Add one test with an offset when 015.2 touches the list |
-| 2 | minor | `src/products/service.py`, `_ensure_public` | The website is checked for a public address when it is saved. A name that later resolves to a private address would still be stored | A stored address is only dangerous when fetched. Slice 015.3 fetches it, and it must go through `safe_http`, which checks again at each request | Carry this into 015.3 as a stated requirement: never fetch a product's website except through `safe_http` |
-| 3 | minor | slice 015.1 "Check yourself" | The routes were not tried in the running dev app | A fault in wiring that the test client hides (a missing container rebuild) would show only there | Run `docker compose up --build`, apply the migration, and create a product through the API docs |
+| 1 | minor (fixed) | `src/agent/nodes.py` `_product_unreadable` | Decides that "the site already has its own warning" by looking for the word "website" in any warning text | A future warning that mentions a website would silently hide the "Describe your product" warning | Keep a named constant for the unreadable-site warning and compare with it |
+| 2 | minor (open) | `tests/unit/agent/test_product_report.py` | The Opportunities and Threats wording is pinned by substrings ("cheaper", "feature") only | A rewrite that keeps the words but loses the meaning would pass | Do one real run on SupportIQ against giga.ai and read the report (already in the spec's risks) |
+| 3 | minor (fixed) | `docs/features/README.md`, `docs/features/08-products.md` | The story says 015.2 to 015.4 are unverified | Stale as soon as this passes | Update the State column when committing |
 
-Known and not counted: findings 4 and 7 of the spec 013 report, G-151's saved pages from another domain, G-154
-and G-155.
+Known, not counted: G-113 to G-115 (report accuracy), G-152 to G-155.
 
 ## Requirement map
 
 | ID | Requirement | Test that proves it | Status |
 |---|---|---|---|
-| R-PRD-1 | Product fields, name unique per user, website checked, description 1 to 1000 after trimming | `test_add_product_saves_and_returns_it`, `test_add_product_with_only_a_name_is_accepted`, the two parametrised refusal tests, `test_add_product_with_a_name_in_use_is_refused` | proven |
-| R-PRD-2 | Create, list, read, change and delete; another user's product is 404; responses carry the `uuid` only | `test_list_shows_only_my_products`, `test_get_another_users_product_is_404`, `test_update_changes_only_the_fields_sent`, `test_delete_removes_the_product` | proven |
-| R-PRD-3 | Plan limit 1 and 5, and the plan summary | `test_free_plan_allows_one_product`, `test_paid_plan_allows_five_products`, `test_usage_shows_products_used_and_allowed`, `test_usage_matches_what_was_used` | proven |
-| R-PRD-9 | Audit by field name, export, erasure | `test_product_changes_are_recorded_by_field_name`, `test_export_holds_everything_of_the_user_and_nothing_else`, `test_run_after_thirty_days_leaves_no_data_of_the_user`, `test_run_erases_only_the_account_that_asked`, `test_every_table_is_placed` | proven |
-| AC-PRD-1 | `POST /products` saves and returns with a `uuid` | `test_add_product_saves_and_returns_it` | proven |
-| AC-PRD-2 | A private, local or non-web website, a blank or oversize description or name: 422, nothing saved | `test_add_product_with_a_website_that_is_not_public_is_refused` (four cases, and the list is empty after), `test_add_product_with_a_bad_name_or_description_is_refused` (four cases), `test_update_to_a_website_that_is_not_public_changes_nothing` | proven |
-| AC-PRD-3 | A duplicate name is refused | `test_add_product_with_a_name_in_use_is_refused`, `test_update_to_a_name_in_use_is_refused` | proven |
-| AC-PRD-4 | The list holds only the user's; another's is 404 on read, change and delete | `test_list_shows_only_my_products`, `test_get_another_users_product_is_404` | proven (see finding 1) |
-| AC-PRD-5 | `null` clears; leaving out keeps | `test_update_with_null_clears_a_field`, `test_update_changes_only_the_fields_sent`, `test_update_cannot_clear_the_name` | proven |
-| AC-PRD-6 | A free user's second and a paid user's sixth are refused; the summary shows the counts | the limit tests above, and `test_deleting_a_product_makes_room_for_another` | proven |
-| AC-PRD-12 | Audit rows by field name only; export holds products; erasing removes them | as R-PRD-9 | proven |
-| extra | A migration that can go down and up | `test_product_table_can_be_removed_and_created_again`, and `alembic check` against a database upgraded to head: no drift | proven |
+| AC-PRD-7 | Competitor attaches to a product; none is 422; another user's is 404 | `test_product_link.py`: `test_add_competitor_attaches_it_to_the_product`, `..._without_a_product_is_422`, `..._to_another_users_product_is_404` | Proven |
+| AC-PRD-8 | Same name under two products accepted; twice under one refused | `test_same_competitor_under_two_products_is_accepted`, `test_same_competitor_twice_under_one_product_is_refused`, `test_renaming_into_a_name_used_in_the_same_product_is_refused` | Proven |
+| AC-PRD-9 | Product with competitors: 409, nothing deleted; succeeds afterwards | `test_product_with_competitors_cannot_be_deleted`, `test_product_can_be_deleted_once_its_competitors_are_gone` | Proven |
+| AC-PRD-10 | Competitor limit counts all products | `test_competitor_limit_counts_every_product_together` | Proven |
+| AC-PRD-11 | Migration gives each such user one product, none for users without competitors, up/down/up | `test_migration_competitor_product.py` (both tests); `alembic check` showed no drift | Proven |
+| AC-PRD-13 | At most 3 pages, cached for a day | `test_site.py`: `test_reader_returns_at_most_three_pages_in_ranked_order`, `test_reader_asks_the_site_once_in_a_day`, cache key and address-change tests | Proven |
+| AC-PRD-14 | Unreachable site: run completes with a warning | `test_an_unreadable_site_warns_and_the_run_goes_on`, `test_pages_that_give_no_text_count_as_unreadable` | Proven |
+| AC-PRD-15 | Product pages do not change the "enough sources" decision; relevance never sees them | `test_the_products_pages_do_not_change_what_counts_as_enough_sources`, `test_the_relevance_check_is_never_asked_about_the_products_pages` | Proven |
+| AC-PRD-16 | Injected instruction cleaned | `test_an_injected_instruction_on_the_products_site_is_cleaned` (site) and `test_an_injected_instruction_in_the_description_is_cleaned` (description) | Proven |
+| AC-PRD-17 | Own sources numbered after the competitor's, a citation kept, a missing one removed | `test_the_products_sources_are_numbered_after_the_competitors`, `test_the_analysis_the_fact_check_and_the_report_all_see_the_same_numbers`, `test_a_citation_to_a_product_source_is_kept_and_to_a_missing_one_removed` | Proven |
+| AC-PRD-18 | Sources section lists own apart | `test_the_sources_section_lists_the_users_own_apart` | Proven |
+| AC-PRD-19 | Prompt text states R-PRD-16 and R-PRD-17 | `test_the_report_prompt_states_what_an_opportunity_and_a_threat_are` and the other prompt tests | Proven on text only (finding 2) |
+| AC-PRD-20 | No website and no description: as today plus one warning | `test_a_product_with_no_website_and_no_description_gets_one_warning`, `test_research_with_no_product_at_all_gets_the_same_warning`, `test_a_described_product_gets_no_such_warning` | Proven |
+| AC-PRD-21 | Same competitor under two products: reports differ by product name | `tests/integration/reports/test_product_name.py` | Proven |
+| R-PRD-13 | Product sources never count as the competitor's | `test_the_products_sources_do_not_count_as_the_competitors` | Proven |
+| R-PRD-10 | Every fetch goes through `safe_http` | Product site uses the same discovery and extractor; `test_site.py` runs with the offline network block on | Proven |
 
-I opened the new test files in full. They use the real Postgres and Redis containers, a fake DNS resolver
-injected through `get_product_service`, and the autouse network block. No test reaches an outside service.
+## Review of the diff
 
-## Diff review
-
-- The product limit is counted under a lock on the user's row, as the competitor limit is, so two requests
-  cannot both take the last place. The unique constraint backs up the name check.
-- `_ensure_public` runs only when the website is new or changed, so a name-only edit makes no DNS lookup.
-- The audit target check (`_target`) refuses a field that is not a column of `product`, so no value can leak
-  into the log. The test confirms the description's text never appears in `changed_fields`.
-- `clean_name` and `clean_web_address` moved to `src/utils/text.py`. Their behaviour is unchanged and the
-  competitor tests that exercise them pass.
-- OWASP touched: A01 (broken access control: ownership by `valid_product_id`, 404 for others), A03
-  (injection: control characters removed from names and descriptions), A10 (server-side requests: the website
-  is checked now and not fetched in this slice). No secret, no new outside call.
-- A search of changed and untracked files for keys, tokens and private keys found none.
+- Migration `b7d9f1c3e5a8` is a new file (no merged one edited); it backfills before setting NOT NULL, and the downgrade documents its failure case. The FK is NO ACTION so an account erasure cascades; the ORM relationship orders the deletes (tested in the erasure test).
+- `add_competitor` locks the product row until the commit, so a concurrent product delete cannot orphan a competitor; another user's product answers 404.
+- The description is cleaned of injection lines and personal data before it reaches a prompt; the product name goes through `clean()` in each prompt; only the product's uuid is in the cache key.
+- OWASP categories checked: A01 (ownership 404s on product and competitor), A03 (prompt injection guards on product text), A10 (SSRF: product website uses the safe fetcher and the public-address check on write). Nothing found. Secret search over changed and untracked files: no matches.
 
 ## Commands run
 
 ```
 venv/bin/pytest -q --no-header -p no:cacheprovider
-1256 passed, 1 warning in 312.37s (0:05:12)
+1302 passed, 1 warning in 382.35s (0:06:22)
 
 venv/bin/ruff check src tests
 All checks passed!
 
 venv/bin/ruff format --check src tests
-311 files already formatted
-
-pytest (a one-off check in the scratchpad: alembic upgrade head, then alembic check, on a fresh database)
-1 passed in 6.23s
+318 files already formatted
 ```
 
-`scripts/smoke.py` was not run: it needs the running app and a real token.
+## After the report
+
+Finding 1 fixed: the warning is a named constant and is matched exactly. Finding 3 fixed: the story's state is updated. Finding 2 stays open: it needs one real research run, which spends credits and has not been approved. The agent tests were re-run after the change (127 passed); the full suite had passed just before it.

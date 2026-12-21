@@ -1,12 +1,14 @@
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import BigInteger, UniqueConstraint
+from sqlalchemy import BigInteger, UniqueConstraint, select
+from sqlalchemy.orm import column_property
 from sqlmodel import Column, DateTime, Field, Relationship, func
 
 from src.auth.models import User
 from src.competitors.enums import DiscoveryStatus, SourceType
 from src.db.keys import Keyed, public_id_of
+from src.products.models import Product
 
 if TYPE_CHECKING:
     from src.alerts.models import Alert
@@ -14,14 +16,14 @@ if TYPE_CHECKING:
     from src.research.models import Job
 
 
-COMPETITOR_NAME_CONSTRAINT = "competitor_user_id_name_key"
+COMPETITOR_NAME_CONSTRAINT = "competitor_product_id_name_key"
 
 
 class Competitor(Keyed, table=True):
     """A competitor the user has added to track. One user can add many."""
 
     __table_args__ = (
-        UniqueConstraint("user_id", "name", name=COMPETITOR_NAME_CONSTRAINT),
+        UniqueConstraint("product_id", "name", name=COMPETITOR_NAME_CONSTRAINT),
     )
 
     user_id: int = Field(
@@ -29,6 +31,12 @@ class Competitor(Keyed, table=True):
     )
     # many-side — no cascade kwarg here; cascade lives on User.competitors
     user: Optional["User"] = Relationship(back_populates="competitors")
+
+    # The product this competitor is tracked against, for good (spec 015).
+    # No ondelete: a product with competitors is refused, never cascaded.
+    product_id: int = Field(sa_type=BigInteger, foreign_key="product.id", index=True)
+
+    product: Optional["Product"] = Relationship(back_populates="competitors")
 
     name: str = Field(min_length=1, max_length=50)  # e.g. "Grey"
     main_url: str = Field(
@@ -109,3 +117,10 @@ class CompetitorSource(Keyed, table=True):
 
 
 Competitor.user_uuid = public_id_of(User, Competitor, "user_id")
+Competitor.product_uuid = public_id_of(Product, Competitor, "product_id")
+Competitor.product_name = column_property(
+    select(Product.__table__.c.name)
+    .where(Product.__table__.c.id == Competitor.__table__.c.product_id)
+    .correlate_except(Product.__table__)
+    .scalar_subquery()
+)

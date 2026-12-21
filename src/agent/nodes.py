@@ -17,7 +17,11 @@ from src.agent.clients import (
     ResearchClients,
     SearchClient,
 )
-from src.agent.input_guards import run_all_input_guards
+from src.agent.input_guards import (
+    check_prompt_injection,
+    redact_pii,
+    run_all_input_guards,
+)
 from src.agent.output_guards import run_all_output_guards
 from src.agent.prompts.changes import build_changes_prompt
 from src.agent.prompts.evaluation import build_evaluation_prompt
@@ -128,10 +132,50 @@ def _scored(state: ResearchState) -> list[Source]:
     ]
 
 
+PRODUCT_UNREADABLE_WARNING = (
+    "Your product's website could not be read, so what the report says "
+    "about your product is limited."
+)
+
+
+def own_sources(state: ResearchState) -> list[Source]:
+    """
+    The user's own product as sources (spec 015): the typed description first,
+    then the pages read from its website. They never count as the competitor's.
+    """
+    product = state.get("product")
+    if not product:
+        return []
+    found: list[Source] = []
+    description = redact_pii(check_prompt_injection(product["description"] or ""))
+    if description.strip():
+        found.append(
+            Source(
+                url=f"Your description of {product['name']}",
+                source_type="website",
+                content=description,
+                credibility_score=1.0,
+                summary=description,
+                own=True,
+            )
+        )
+    found.extend(
+        Source(**{**source, "own": True}) for source in state.get("product_sources", [])
+    )
+    return found
+
+
+def cited_sources(state: ResearchState) -> list[Source]:
+    """Every source a citation may point at: the competitor's, then the user's."""
+    return [*state["validated_sources"], *own_sources(state)]
+
+
 def numbered_summaries(sources: list[Source]) -> str:
     """The numbering here is the one every citation refers to."""
     return "\n\n".join(
-        f"[{number}] ({source['source_type']}) {source['url']}\n{source['summary']}"
+        f"[{number}] ({source['source_type']})"
+        f"{' (your product)' if source.get('own') else ''} "
+        f"{source['url']}\n{source['summary']}"
         for number, source in enumerate(sources, start=1)
     )
 
@@ -139,10 +183,28 @@ def numbered_summaries(sources: list[Source]) -> str:
 def add_sources_section(report: str, sources: list[Source]) -> str:
     """Lists the collected sources in code, replacing any list the model wrote."""
     body = SOURCES_SECTION.sub("", report).rstrip()
-    listed = "\n".join(
-        f"[{number}] {source['url']}" for number, source in enumerate(sources, 1)
-    )
-    return f"{body}\n\n## Sources\n{listed}"
+    lines = [(number, source) for number, source in enumerate(sources, start=1)]
+    theirs = "\n".join(f"[{n}] {s['url']}" for n, s in lines if not s.get("own"))
+    yours = "\n".join(f"[{n}] {s['url']}" for n, s in lines if s.get("own"))
+    section = f"{body}\n\n## Sources\n{theirs}"
+    return f"{section}\n\n### Your product\n{yours}" if yours else section
+
+
+def _product_name(state: ResearchState) -> str | None:
+    """The product's name, only when there is something known about it."""
+    product = state.get("product")
+    return product["name"] if product and own_sources(state) else None
+
+
+def _product_unreadable(warnings: list[str]) -> bool:
+    """A site that failed to read already has its own warning."""
+    return PRODUCT_UNREADABLE_WARNING in warnings
+
+
+NO_PRODUCT_WARNING = (
+    "Describe your product (a website or a short description) so the report "
+    "can say where the competitor is weaker or stronger than it."
+)
 
 
 class ResearchNodes:
@@ -286,11 +348,54 @@ class ResearchNodes:
             warnings.append(
                 f"{unread} of {len(fetched)} pages could not be read{detail}."
             )
-        return {
+        update: dict = {
             "raw_sources": raw_sources,
             "seen_urls": [*state["seen_urls"], *candidates],
-            "warnings": list(dict.fromkeys(warnings)),
         }
+        if first_round and state["request_type"] != JobType.alert_scan:
+            product_sources, product_warnings = await self._read_product(state)
+            update["product_sources"] = product_sources
+            warnings += product_warnings
+        update["warnings"] = list(dict.fromkeys(warnings))
+        return update
+
+    async def _read_product(
+        self, state: ResearchState
+    ) -> tuple[list[Source], list[str]]:
+        """
+        The text of a few pages of the user's own site, kept out of the
+        competitor's sources (R-PRD-13). A site that cannot be read is a
+        warning, never a failure (R-PRD-12).
+        """
+        product, site = state.get("product"), self.clients.product_site
+        if not product or not product["website"] or site is None:
+            return [], []
+        warning = PRODUCT_UNREADABLE_WARNING
+        try:
+            urls = await site.pages(product["id"], product["website"])
+        except ServiceError:
+            log.warning("research.product_site.unreadable")
+            return [], [warning]
+        texts = await asyncio.gather(
+            *(self.clients.extractor.extract(url, "website") for url in urls)
+        )
+        read = [
+            _source(Candidate(url, "website"), text)
+            for url, text in zip(urls, texts, strict=True)
+            if text
+        ]
+        # The same guards as any fetched text, before a model sees it.
+        cleaned = run_all_input_guards(read)
+        sources = [
+            Source(
+                **{
+                    **source,
+                    "summary": source["content"][: settings.PRODUCT_PAGE_CHARS],
+                }
+            )
+            for source in cleaned
+        ]
+        return sources, [] if sources else [warning]
 
     async def _search(
         self, search: SearchClient, query: str, channel: Channel, scope: str | None
@@ -430,8 +535,9 @@ class ResearchNodes:
     async def synthesise(self, state: ResearchState) -> dict:
         prompt = build_synthesis_prompt(
             competitor_name=state["competitor_name"],
-            sources=numbered_summaries(state["validated_sources"]),
+            sources=numbered_summaries(cited_sources(state)),
             feedback=state["evaluator_feedback"],
+            product_name=_product_name(state),
         )
         analysis = await self.clients.llm.call_synthesis(prompt.system, prompt.user)
         return {"synthesis_output": analysis}
@@ -440,7 +546,7 @@ class ResearchNodes:
         return {"report_content": await self._write_report(state)}
 
     async def _write_report(self, state: ResearchState, correction: str = "") -> str:
-        sources = state["validated_sources"]
+        sources = cited_sources(state)
         prompt = build_report_prompt(
             competitor_name=state["competitor_name"],
             analysis=state["synthesis_output"],
@@ -448,6 +554,7 @@ class ResearchNodes:
             min_words=settings.MIN_REPORT_WORDS,
             feedback=state["evaluator_feedback"],
             correction=correction,
+            product_name=_product_name(state),
         )
         report = await self.clients.llm.call_formatter(prompt.system, prompt.user)
         body, removed = remove_unsupported_citations(
@@ -484,7 +591,9 @@ class ResearchNodes:
 
     async def _verify(self, report: str, state: ResearchState) -> FactualityOutput:
         prompt = build_factuality_prompt(
-            report=report, sources=numbered_summaries(state["validated_sources"])
+            report=report,
+            sources=numbered_summaries(cited_sources(state)),
+            has_product=bool(own_sources(state)),
         )
         return await self.clients.llm.call_factuality_check(prompt.system, prompt.user)
 
@@ -525,6 +634,8 @@ class ResearchNodes:
             state["report_content"], len(state["validated_sources"])
         )
         warnings = [*state["warnings"], *source_warnings, *state["output_failures"]]
+        if not own_sources(state) and not _product_unreadable(warnings):
+            warnings.append(NO_PRODUCT_WARNING)
         if state["factuality_verdict"] == "unchecked":
             warnings.append(UNCHECKED_WARNING)
         elif state["factuality_verdict"] != "clean":

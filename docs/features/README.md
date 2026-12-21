@@ -1,6 +1,6 @@
 # Feature stories
 
-**Last updated:** 2026-12-19
+**Last updated:** 2026-12-21
 
 One readable document for each area of ARCIP, for technical and non-technical readers. Each starts
 with a short story, then explains how the feature works, what it does not do and where it stands.
@@ -15,6 +15,7 @@ progress.
 | [04 Reports](04-reports.md) | Reports, email, search, ratings | [005](../specs/005-reports.md) | Built, not deployed; no real report email sent yet |
 | [05 Schedules and alerts](05-schedules-alerts.md) | Schedules and alerts | [006](../specs/006-schedules-alerts.md) | Built, not deployed; nothing run for real yet |
 | [06 Operations](06-operations.md) | Tracing, cost, evaluations, privacy, hosting | [007](../specs/007-operate.md), [009](../specs/009-audit-logs.md) | Partly built; not hosted |
+| [08 Products](08-products.md) | The user's own products, and how they shape reports | [015](../specs/015-your-product.md) | Built and verified; not tried with real research |
 | [07 Admin](07-admin.md) | Admin sign-in, user management, plans, costs, job logs, review list, audit logs | [007](../specs/007-operate.md), [008](../specs/008-password-and-admin-auth.md), [009](../specs/009-audit-logs.md), [010](../specs/010-admin-users.md), [011](../specs/011-plan-limits.md) | Built, not deployed |
 
 A story is written when its feature is built, and updated when the feature changes.

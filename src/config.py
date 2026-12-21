@@ -163,6 +163,9 @@ class Settings(BaseSettings):
     MIN_SOURCE_COUNT: int = 5  # below this, warn in the report
     TARGET_SOURCE_COUNT: int = 15
     SAVED_PAGE_LIMIT: int = 5  # the competitor's own pages among them
+    PRODUCT_PAGE_LIMIT: int = 3  # pages of the user's product site read per run
+    PRODUCT_PAGE_CHARS: int = 1500  # of each, passed on as its summary
+    PRODUCT_PAGES_TTL: int = 86_400  # how long the chosen pages are remembered
     QUALITY_SCORE_THRESHOLD: float = 4.0
     MIN_REPORT_WORDS: int = 500
     SOURCE_DEDUP_THRESHOLD: float = 0.92

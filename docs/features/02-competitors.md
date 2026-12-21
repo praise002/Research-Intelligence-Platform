@@ -57,7 +57,7 @@ When Ada requests research on Brightdesk, the saved pages are where it starts.
 1. The address is tidied: spaces and a final slash are removed, and `https://` is added if no scheme
    is given.
 2. It must resolve only to public addresses.
-3. The name must be new for this user.
+3. The competitor is added to one of the user's products (see the products in the profile), and the name must be new within that product. The same company can be added under two products, once under each, with its own pages, reports and alerts.
 4. The competitor is saved with `discovery_status` `pending`, and the answer is sent.
 5. A queued job (see [background jobs](03-research.md#background-jobs)) finds the pages, within
    `DISCOVERY_TIMEOUT_SECONDS` (120) for the whole search, and saves them together with the status
@@ -113,7 +113,7 @@ Defined in [models.py](../../src/competitors/models.py).
 
 | Table | Fields |
 |---|---|
-| `Competitor` | `id`, `user_id`, `name` (up to 50 characters), `main_url`, `discovery_status`, `discovery_attempts`, `created_at`. A user cannot have two with the same name |
+| `Competitor` | `id`, `user_id`, `name` (up to 50 characters), `main_url`, `discovery_status`, `discovery_attempts`, `created_at`, and the product it belongs to. A product cannot have two with the same name. A competitor keeps its product for good |
 | `CompetitorSource` | `id`, `competitor_id`, `url`, `source_type`, `last_scraped_at`, `created_at` |
 
 `source_type` can be `website`, `social`, `news` or `review`; discovery records `website`.
@@ -137,7 +137,7 @@ All routes need an access token (see [01-identity](01-identity.md)), sent as
 | Method and path | Body or query | Returns |
 |---|---|---|
 | `GET /api/v1/competitors` | `limit` (1 to 100, default 20), `offset` | A page of competitors, oldest first, with `meta` giving `total`, `limit` and `offset` |
-| `POST /api/v1/competitors` | `name`, `main_url` | 201 with the competitor, `discovery_status` and an empty `sources` |
+| `POST /api/v1/competitors` | `product_id`, `name`, `main_url` | 201 with the competitor, `discovery_status` and an empty `sources` |
 | `GET /api/v1/competitors/{competitor_id}` | | The competitor with `discovery_status` and `sources` |
 | `PATCH /api/v1/competitors/{competitor_id}` | `name` and/or `main_url` | The updated competitor. A `main_url` on another website (the host, ignoring `www.`) drops the saved pages and the scans' memory, and queues a new search |
 | `POST /api/v1/competitors/{competitor_id}/discover` | | 202 with the competitor, `discovery_status` `pending`. Searches again; the saved pages stay until a search lists pages, then are replaced. At most 5 a minute per address |
@@ -160,7 +160,7 @@ The list does not include pages; view one competitor to see them.
   targets are refused, also after redirects
   ([safe_http.py](../../src/providers/safe_http.py)).
 - Another user's competitor is reported as not found, so IDs cannot be probed.
-- A unique rule in the database stops two same-named competitors even when two requests arrive
+- A unique rule in the database stops two same-named competitors in one product even when two requests arrive
   together.
 - Discovery is limited in time, in redirects and in the number of pages read.
 

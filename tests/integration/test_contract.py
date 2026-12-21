@@ -25,7 +25,7 @@ async def test_validation_error_shape(auth_client: AsyncClient):
     assert response.status_code == 422
     assert body["status"] == "failure"
     assert body["err_code"] == "validation_error"
-    assert set(body["errors"]) == {"name", "main_url"}
+    assert set(body["errors"]) == {"product_id", "name", "main_url"}
 
 
 async def test_openapi_validation_schema_matches_real_body(client: AsyncClient):

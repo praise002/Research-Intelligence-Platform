@@ -13,6 +13,7 @@ from src.auth.models import User
 from src.competitors.models import Competitor
 from src.config import settings
 from src.exceptions import ServiceError
+from tests.integration.products.conftest import ensure_product
 
 COMPETITORS = "/api/v1/competitors"
 TRIGGER = "/api/v1/research/trigger"
@@ -27,9 +28,14 @@ def public_urls(monkeypatch):
     monkeypatch.setattr("src.competitors.discovery.SiteDiscovery.ensure_safe", safe)
 
 
-async def add(client: AsyncClient, name: str):
+async def add(client: AsyncClient, name: str, product_id: str | None = None):
     return await client.post(
-        COMPETITORS, json={"name": name, "main_url": f"https://{name}.example"}
+        COMPETITORS,
+        json={
+            "product_id": product_id or await ensure_product(client),
+            "name": name,
+            "main_url": f"https://{name}.example",
+        },
     )
 
 
@@ -70,8 +76,11 @@ async def test_concurrent_additions_take_one_last_place(
 ):
     await seed(committing_session, committing_user, 2)
 
+    product_id = await ensure_product(committing_client)
+
     responses = await asyncio.gather(
-        add(committing_client, "one"), add(committing_client, "two")
+        add(committing_client, "one", product_id),
+        add(committing_client, "two", product_id),
     )
 
     assert sorted(r.status_code for r in responses) == [201, 409]
@@ -134,7 +143,7 @@ async def test_usage_matches_what_was_used(
         "plan": "free",
         "competitors_used": 2,
         "competitors_allowed": settings.FREE_COMPETITORS,
-        "products_used": 0,
+        "products_used": 1,  # the one the seeded competitors were put under
         "products_allowed": settings.FREE_PRODUCTS,
         "runs_used": 0,
         "runs_allowed": settings.FREE_RUNS_PER_DAY,

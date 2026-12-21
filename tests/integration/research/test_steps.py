@@ -453,3 +453,26 @@ async def test_run_step_delivered_twice_at_once_runs_once(
 
     assert llm.roles.count("query_generator") == 1
     assert len(job_queue.messages) == 2
+
+
+async def test_trigger_saves_the_competitors_product_in_the_state(
+    start, session_factory, current_user, db_session, competitor
+):
+    """R-PRD-10: research starts knowing which product it is for."""
+    from src.products.models import Product
+
+    product = await db_session.get(Product, competitor.product_id)
+    product.website = "https://product.example"
+    product.description = "Answers tickets."
+    db_session.add(product)
+    await db_session.commit()
+
+    job_id = await start()
+
+    _, checkpoint, _ = await load(session_factory, job_id)
+    assert checkpoint.state["product"] == {
+        "id": str(product.uuid),
+        "name": product.name,
+        "website": "https://product.example",
+        "description": "Answers tickets.",
+    }

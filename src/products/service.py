@@ -9,11 +9,13 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from src.audit.enums import UserAction
 from src.audit.recorder import record_user_action
 from src.auth.repository import AuthRepository
+from src.competitors.repository import CompetitorRepository
 from src.custom_logging import get_logger
 from src.exceptions import NotFound
 from src.plans.pipes import limits_for
 from src.products.exceptions import (
     ProductAlreadyExists,
+    ProductHasCompetitors,
     ProductLimitReached,
     UnsafeProductWebsite,
 )
@@ -29,10 +31,12 @@ class ProductService:
         self,
         repo: ProductRepository | None = None,
         user_repo: AuthRepository | None = None,
+        competitor_repo: CompetitorRepository | None = None,
         resolver: Resolver = resolve_host,
     ) -> None:
         self.repo = repo or ProductRepository()
         self.user_repo = user_repo or AuthRepository()
+        self.competitor_repo = competitor_repo or CompetitorRepository()
         self.resolver = resolver
 
     async def list_products(
@@ -93,6 +97,14 @@ class ProductService:
         return product
 
     async def delete_product(self, product: Product, session: AsyncSession) -> None:
+        """Refused while competitors are tracked against it (R-PRD-6)."""
+        product_id, public_id = product.id, product.uuid
+        # Held until the commit, so no competitor can be added meanwhile.
+        locked = await self.repo.lock(public_id, session)
+        if locked is None:
+            raise NotFound("Product not found")
+        if await self.competitor_repo.count_by_product(product_id, session):
+            raise ProductHasCompetitors()
         await record_user_action(
             session, product.user_id, UserAction.product_deleted, product
         )

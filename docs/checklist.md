@@ -499,7 +499,7 @@ service layer; API reference; security; third-party services; edge cases; known 
   Check yourself: create two products through the API docs; the free plan refuses the second.
   Commit: `feat(products): add the user's own products`
 
-- [ ] **015.2 Competitors belong to a product**
+- [x] **015.2 Competitors belong to a product**
   Becomes usable: every competitor is added to a product, and the same company can sit under two.
   Spec ref: R-PRD-4 to 8; AC-PRD-7 to 11
   Build: `product_id` on `competitor`, the name rule moved from the user to the product, the 409 on deleting a product that has competitors, and the migration that gives existing users one product.
@@ -507,7 +507,7 @@ service layer; API reference; security; third-party services; edge cases; known 
   Check yourself: add the same competitor under two products; try to delete a product that has one.
   Commit: `feat(competitors): add every competitor to a product`
 
-- [ ] **015.3 Read a product's site when research starts**
+- [x] **015.3 Read a product's site when research starts**
   Becomes usable: research knows what the product's pages say.
   Spec ref: R-PRD-10 to 14; AC-PRD-13 to 16
   Build: discovery of up to 3 pages of the product's site, a 24-hour cache keyed by the product's uuid, the input guards, and a failure that becomes a warning; none of it counted as the competitor's sources.
@@ -515,7 +515,7 @@ service layer; API reference; security; third-party services; edge cases; known 
   Check yourself: run research with a product site set, then again within a day and see that the site is not asked twice.
   Commit: `feat(research): read the product's own site when research starts`
 
-- [ ] **015.4 Use it in the report**
+- [x] **015.4 Use it in the report**
   Becomes usable: Opportunities and Threats compare the competitor with the product.
   Spec ref: R-PRD-15 to 20; AC-PRD-17 to 21
   Build: the product's facts as extra numbered sources labelled as the user's own; the Opportunities and Threats wording; the warning when nothing is known; the Sources marking; the product's name on the report.
@@ -523,7 +523,7 @@ service layer; API reference; security; third-party services; edge cases; known 
   Check yourself: read a real report for one competitor under two products.
   Commit: `feat(reports): write Opportunities and Threats against the product`
 
-- [ ] **015.5 Feature story**
+- [x] **015.5 Feature story**
   Spec ref: the feature stories rule at the top of this file
   Build: update `docs/features/` for products, competitors and reports.
   Verify (mechanical): read it against the code.
@@ -642,3 +642,7 @@ service layer; API reference; security; third-party services; edge cases; known 
 - Spec 015 revised (2026-12-21): one product per user became several; a product has many competitors and each competitor belongs to one product. 015.1 to 015.5 replace the earlier four slices. Approval is needed again.
 - Spec 015 (revised) approved 2026-12-21.
 - Spec 015.1 (2026-12-21): the `product` table and `/api/v1/products` (add, list, get, change, delete), a plan limit of `FREE_PRODUCTS` 1 and `PAID_PRODUCTS` 5 counted under the user's row lock, `products_used` and `products_allowed` in `/profile/usage`, audit rows `product.created`, `product.updated` (field names only) and `product.deleted`, and products in the data export and the erasure. `clean_name` and `clean_web_address` moved to `src/utils/text.py` so competitors and products share them. Migration `a6c8e0b2d4f7`. Nothing yet attaches a competitor to a product (015.2).
+- Spec 015.2 (2026-12-21): `competitor.product_id` (not null, no cascade) and the name rule moved from the user to the product; `POST /competitors` requires `product_id` (422 without it, 404 for another user's or an unknown product); a product with competitors answers 409 `product_has_competitors`, with the product row locked so no competitor can be added meanwhile; the plan's competitor limit still counts all of a user's competitors; competitor responses carry `product_id`. Migration `b7d9f1c3e5a8` backfills one product per user who had competitors, named from `company` or "My product" (live on the dev database: the throwaway user's 4 competitors went under "My product"). The downgrade fails if two competitors of a user now share a name under different products. Tests that build a competitor by hand get their user's first product from a session-wide hook in `tests/conftest.py`; the route and the table are tested without it. Live check on the dev app: same company under two products, 422 without a product, 409 on a duplicate and on deleting a product that has competitors.
+- Spec 015.3 (2026-12-21): a research job's state now carries the competitor's product (`id`, `name`, `website`, `description`). In the first gather round of a non-scan job, up to `PRODUCT_PAGE_LIMIT` (3) pages of the product's site are chosen by `ProductSiteReader` (same discovery as a competitor's, kept `PRODUCT_PAGES_TTL` (a day) under `product_pages:<product uuid>:<hash of the address>`), read through the same safe extractor, put through the input guards, and kept in `product_sources` with the first `PRODUCT_PAGE_CHARS` (1500) characters as their summary, with no model call. They are not in `raw_sources` or `validated_sources`, so they are never judged, counted or cited as the competitor's. A site that cannot be read, or gives no text, is one warning and the run goes on. Alert scans and later rounds read nothing. Nothing reaches a prompt yet (015.4). Live on the dev app: usesupportiq.com gave its home page (20.7s, then 0.0s from the cache, 5565 characters of text); giga.ai gave 3 pages (56.6s, then 0.0s). Research was not triggered for real: it spends model credits.
+- Spec 015.4 (2026-12-21): the product's facts reach the report as extra numbered sources placed after the competitor's: first "Your description of <name>" (the typed description, through the injection and personal-data guards), then the pages read in 015.3, each labelled "(your product)" in the analysis, report and fact-check prompts so all three use the same numbers. A citation to them is kept; one past the last is removed. `## Sources` lists the competitor's first, then `### Your product`. They do not count towards the "recommended minimum 5" warning. With a product, the report prompt defines Opportunities (the competitor is weaker than the product, or leaves a gap it fills) and Threats (cheaper, or a feature the product's facts do not mention, worded "your pages do not mention it", never as a fact that the product lacks it). Without a product, or with one that has neither a website nor a description, the prompts stay as they were and the report opens with one "Describe your product" warning. Report and alert competitor summaries carry `product_name`. Existing graph tests now start from a described product so they see no such warning. Not run live: real research spends model credits.
+- Spec 015.5 (2026-12-21): new story `docs/features/08-products.md`; products added to the README table; the research and report stories mention the product's pages, the extra sources, the warnings and `product_name`. Read against the code for routes, error codes and limits.

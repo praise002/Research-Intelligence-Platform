@@ -1,3 +1,4 @@
+import uuid
 from datetime import datetime
 
 from pydantic import (
@@ -9,7 +10,7 @@ from pydantic import (
 )
 
 from src.competitors.enums import DiscoveryStatus, SourceType
-from src.schemas import PublicId
+from src.schemas import PublicId, PublicProductId
 from src.utils.text import clean_name, clean_web_address
 
 
@@ -19,6 +20,7 @@ class CompetitorBase(BaseModel):
 
 
 class CompetitorCreate(BaseModel):
+    product_id: uuid.UUID  # the product it is tracked against
     name: str = Field(min_length=1, max_length=50)
     main_url: str = Field(min_length=1)
 
@@ -73,6 +75,8 @@ class CompetitorSummary(BaseModel):
     """
 
     id: PublicId
+    product_id: PublicProductId
+    product_name: str  # which product the report is written for
     name: str
     main_url: str
     discovery_status: DiscoveryStatus
@@ -85,6 +89,7 @@ class CompetitorRead(CompetitorBase):
     """GET /competitors/{id} — full detail with discovered sources."""
 
     id: PublicId
+    product_id: PublicProductId
     discovery_status: DiscoveryStatus
     created_at: datetime
     # The model calls this relationship `competitor_sources`.

@@ -65,6 +65,17 @@ class Source(TypedDict):
     summary: str  # set by summarise_sources, empty until then
     # A short post from a source already limited to English; guarded accordingly
     is_post: NotRequired[bool]
+    # One of the user's own product's sources, not the competitor's (spec 015)
+    own: NotRequired[bool]
+
+
+class ProductContext(TypedDict):
+    """The user's product the competitor is tracked against (spec 015)."""
+
+    id: uuid.UUID
+    name: str
+    website: str | None
+    description: str | None
 
 
 class Change(TypedDict):
@@ -98,6 +109,11 @@ class ResearchState(TypedDict):
     competitor_name: str  # used in prompts and cache keys
     competitor_url: str  # main URL for discovery
     saved_pages: list[str]  # the competitor's own pages, most useful first
+    # The product it is tracked against. Its pages are read in the first round
+    # and kept apart from the competitor's sources: they are never validated,
+    # counted or cited as the competitor's (R-PRD-13).
+    product: NotRequired[ProductContext]
+    product_sources: NotRequired[list[Source]]
     user_id: uuid.UUID  # who triggered this job
     job_id: uuid.UUID  # = correlation_id — same UUID in LangSmith, logs, Sentry
     correlation_id: str  # str(job_id) — pre-stringified for logging convenience
@@ -182,9 +198,10 @@ def new_state(
     job_id: uuid.UUID,
     trigger_source: TriggerSource,
     saved_pages: list[str] | None = None,
+    product: ProductContext | None = None,
 ) -> ResearchState:
     """The state a run starts from."""
-    return ResearchState(
+    state = ResearchState(
         trigger_source=trigger_source,
         request_type=JOB_TYPES[trigger_source],
         competitor_id=competitor_id,
@@ -212,3 +229,6 @@ def new_state(
         output_failures=[],
         warnings=[],
     )
+    if product is not None:
+        state["product"] = product
+    return state

@@ -2,12 +2,24 @@ from src.agent.prompts.base import DATA_RULE, Prompt, clean
 
 
 def build_synthesis_prompt(
-    *, competitor_name: str, sources: str, feedback: str = ""
+    *,
+    competitor_name: str,
+    sources: str,
+    feedback: str = "",
+    product_name: str | None = None,
 ) -> Prompt:
     """
     Output contract: plain analysis grouped by theme, with inline citations such
     as [1] that match the numbered sources. No report headings.
     """
+    own = ""
+    if product_name:
+        own = f"""
+Some sources are labelled (your product): they are facts about {clean(product_name)},
+the reader's own product. Attribute them only to {clean(product_name)}, and
+never to {clean(competitor_name)}. Compare the two only where both have evidence. A source
+that does not mention something is not evidence that {clean(product_name)} lacks it.
+"""
     system = f"""You are a senior competitive intelligence analyst. Analyse the
 numbered source summaries and write a raw, evidenced analysis of the competitor.
 A later step formats it, so write no markdown headings and no SWOT structure.
@@ -18,7 +30,7 @@ Evidence rules:
 - Where sources contradict each other, say so.
 - Leave out any claim you cannot trace to a source.
 - Flag uncertainty whenever you infer.
-
+{own}
 Cover these themes where there is evidence, and skip the rest: pricing, product,
 customer sentiment, market position.
 

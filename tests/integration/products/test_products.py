@@ -124,6 +124,18 @@ async def test_list_shows_only_my_products(
     assert str(other_users_product) not in response.text
 
 
+async def test_list_pages_with_an_offset(auth_client: AsyncClient, paid):
+    """AC-PRD-4: the second page holds the product after the first."""
+    for name in ("First", "Second", "Third"):
+        await add(auth_client, name)
+
+    response = await auth_client.get(URL, params={"limit": 1, "offset": 1})
+
+    body = response.json()
+    assert [item["name"] for item in body["data"]] == ["Second"]
+    assert body["meta"] == {"total": 3, "limit": 1, "offset": 1}
+
+
 async def test_get_another_users_product_is_404(
     auth_client: AsyncClient, other_users_product
 ):

@@ -20,6 +20,7 @@ from src.research.models import Job
 from src.research.repository import JobRepository
 from src.schedule.models import Schedule
 from tests.integration.competitors.conftest import live_site, make_discovery
+from tests.integration.products.conftest import ensure_product
 
 URL = "/api/v1/competitors"
 
@@ -27,7 +28,14 @@ URL = "/api/v1/competitors"
 async def add_ready(app, client, job_queue, session_factory) -> str:
     """A competitor at grey.com with its five pages saved."""
     app.dependency_overrides[get_site_discovery] = lambda: make_discovery(live_site)
-    response = await client.post(URL, json={"name": "Grey", "main_url": "grey.com"})
+    response = await client.post(
+        URL,
+        json={
+            "product_id": await ensure_product(client),
+            "name": "Grey",
+            "main_url": "grey.com",
+        },
+    )
     competitor_id = response.json()["data"]["id"]
     await deliver(app, job_queue, session_factory)
     job_queue.messages.clear()
@@ -181,7 +189,12 @@ async def test_search_of_the_old_address_that_ends_after_the_change_saves_nothin
     """AC-DIS-8: the search started before the edit finishes after it."""
     app.dependency_overrides[get_site_discovery] = lambda: make_discovery(live_site)
     response = await auth_client.post(
-        URL, json={"name": "Grey", "main_url": "grey.com"}
+        URL,
+        json={
+            "product_id": await ensure_product(auth_client),
+            "name": "Grey",
+            "main_url": "grey.com",
+        },
     )
     competitor_id = response.json()["data"]["id"]
 

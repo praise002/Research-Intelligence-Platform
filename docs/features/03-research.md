@@ -91,6 +91,10 @@ in code and always run: one over G2, Capterra and Trustpilot, one over Reddit.
 - A review or community page that refuses readers is represented by its search excerpt, and labelled
   as one.
 - Every fetched text passes the [input guards](#security) before it goes any further.
+- In the first round of a requested run (not an alert scan) up to `PRODUCT_PAGE_LIMIT` (3) pages of the
+  competitor's product's own website are read the same way and kept apart, with the first
+  `PRODUCT_PAGE_CHARS` (1500) characters of each as their summary. They are never judged, counted or
+  cited as the competitor's. See [08 Products](08-products.md).
 
 ### 3. Validation
 
@@ -108,7 +112,9 @@ finds nothing usable, the run fails and no report is written.
 
 Each source is summarised. A larger model analyses the summaries, then formats the analysis into the
 report. Code, not the model, writes the list of sources, and removes citation numbers that have no
-source and web addresses that were never collected.
+source and web addresses that were never collected. The product's description and pages are numbered
+after the competitor's sources and marked "(your product)" in all three prompts; see
+[08 Products](08-products.md#in-the-report).
 
 ### 5. Checking
 
@@ -124,7 +130,8 @@ A low grade or a failed rule sends the report back to be rewritten with the feed
 ### 6. Warnings
 
 The report is always returned once it is written. Anything the reader should know goes at the top:
-failed searches or unreadable pages, too few sources, failed rules, unsupported claims, a check that
+failed searches or unreadable pages, a product website that could not be read, a product with nothing
+described, too few sources, failed rules, unsupported claims, a check that
 could not run, or a report below the quality bar. The score itself is never shown in the report.
 
 ### Caches

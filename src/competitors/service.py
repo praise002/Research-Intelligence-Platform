@@ -39,6 +39,7 @@ from src.jobs.enums import JobTask
 from src.jobs.exceptions import JobStepFailed
 from src.jobs.queue import JobQueue
 from src.plans.pipes import limits_for
+from src.products.repository import ProductRepository
 from src.providers.safe_http import UnsafeUrlError
 
 log = get_logger(__name__)
@@ -52,12 +53,14 @@ class CompetitorService:
         discovery: SiteDiscovery | None = None,
         user_repo: AuthRepository | None = None,
         scan_source_repo: ScanSourceRepository | None = None,
+        product_repo: ProductRepository | None = None,
     ) -> None:
         self.competitor_repo = competitor_repo or CompetitorRepository()
         self.source_repo = source_repo or CompetitorSourceRepository()
         self.discovery = discovery or SiteDiscovery()
         self.user_repo = user_repo or AuthRepository()
         self.scan_source_repo = scan_source_repo or ScanSourceRepository()
+        self.product_repo = product_repo or ProductRepository()
 
     async def list_competitors(
         self, user_id: int, limit: int, offset: int, session: AsyncSession
@@ -78,17 +81,25 @@ class CompetitorService:
     async def add_competitor(
         self,
         user_id: int,
+        product_id: uuid.UUID,
         name: str,
         main_url: str,
         queue: JobQueue,
         session: AsyncSession,
     ) -> Competitor:
         """
-        Save the competitor and queue the search for its pages. If it cannot be
-        queued, the competitor is kept and its discovery marked failed.
+        Save the competitor under the user's product and queue the search for
+        its pages. If it cannot be queued, the competitor is kept and its
+        discovery marked failed.
         """
         await self._ensure_public_url(main_url)
-        if await self.competitor_repo.get_by_name_and_user(user_id, name, session):
+        # Held until the commit, so the product cannot be deleted from under it.
+        product = await self.product_repo.lock(product_id, session)
+        if product is None or product.user_id != user_id:
+            raise NotFound("Product not found")
+        if await self.competitor_repo.get_by_name_and_product(
+            product.id, name, session
+        ):
             raise CompetitorAlreadyExists()
         await self._ensure_room(user_id, session)
 
@@ -96,6 +107,7 @@ class CompetitorService:
             competitor = await self.competitor_repo.create(
                 Competitor(
                     user_id=user_id,
+                    product_id=product.id,
                     name=name,
                     main_url=main_url,
                     discovery_requested_at=datetime.now(UTC),

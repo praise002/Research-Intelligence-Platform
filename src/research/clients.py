@@ -6,7 +6,9 @@ from contextlib import asynccontextmanager
 from redis.asyncio import Redis
 
 from src.agent.clients import ResearchClients
+from src.competitors.discovery import SiteDiscovery
 from src.db.database import session_factory
+from src.products.site import ProductSiteReader
 from src.providers.community import BlueskySource, HackerNewsSource
 from src.providers.embedding_client import EmbeddingClient
 from src.providers.firecrawl_client import FirecrawlClient
@@ -35,6 +37,7 @@ async def live_research_clients(redis: Redis) -> AsyncIterator[ResearchClients]:
             community=community,
             fresh_search=serper,
             fresh_extractor=pages,
+            product_site=ProductSiteReader(SiteDiscovery(), cache),
         )
     finally:
         for client in (llm, embedder, serper, firecrawl, pages, *community):

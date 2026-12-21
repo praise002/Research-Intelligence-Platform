@@ -163,7 +163,9 @@ All routes need an access token (see [01-identity](01-identity.md)), sent as
 | `GET /api/v1/reports/{report_id}/feedback` | | The rating |
 
 Each report in a list or on its own has `id`, `status`, `sources_count`, `created_at`,
-`delivered_at` and `competitor`.
+`delivered_at` and `competitor`. The competitor carries its `product_id` and `product_name`, so two
+reports on a company tracked under two products can be told apart. Opportunities and Threats compare
+the competitor with that product; see [08 Products](08-products.md#in-the-report).
 
 | `err_code` | Status | Meaning |
 |---|---|---|

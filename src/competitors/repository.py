@@ -27,7 +27,10 @@ class CompetitorRepository(BaseRepository[Competitor]):
         result = await session.exec(
             select(Competitor)
             .where(condition)
-            .options(selectinload(Competitor.competitor_sources))  # type: ignore[arg-type]
+            .options(
+                selectinload(Competitor.competitor_sources),  # type: ignore[arg-type]
+                selectinload(Competitor.product),  # type: ignore[arg-type]
+            )
             .execution_options(populate_existing=True)
         )
         return result.first()
@@ -64,7 +67,10 @@ class CompetitorRepository(BaseRepository[Competitor]):
             select(Competitor)
             .where(Competitor.user_id == user_id)
             .order_by(Competitor.created_at, Competitor.id)  # type: ignore[arg-type]
-            .options(selectinload(Competitor.competitor_sources))  # type: ignore[arg-type]
+            .options(
+                selectinload(Competitor.competitor_sources),  # type: ignore[arg-type]
+                selectinload(Competitor.product),  # type: ignore[arg-type]
+            )
             .execution_options(populate_existing=True)
         )
         return list(result.all())
@@ -77,15 +83,23 @@ class CompetitorRepository(BaseRepository[Competitor]):
         )
         return result.one()
 
-    async def get_by_name_and_user(
-        self, user_id: int, name: str, session: AsyncSession
+    async def get_by_name_and_product(
+        self, product_id: int, name: str, session: AsyncSession
     ) -> Competitor | None:
         result = await session.exec(
             select(Competitor).where(
-                Competitor.user_id == user_id, Competitor.name == name
+                Competitor.product_id == product_id, Competitor.name == name
             )
         )
         return result.first()
+
+    async def count_by_product(self, product_id: int, session: AsyncSession) -> int:
+        result = await session.exec(
+            select(func.count())
+            .select_from(Competitor)
+            .where(Competitor.product_id == product_id)
+        )
+        return result.one()
 
 
 class CompetitorSourceRepository(BaseRepository[CompetitorSource]):

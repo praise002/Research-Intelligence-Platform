@@ -3,7 +3,7 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from src.agent.state import ResearchState, new_state
+from src.agent.state import ProductContext, ResearchState, new_state
 from src.competitors.models import Competitor
 from src.competitors.pipes import rank_pages
 from src.config import settings
@@ -40,6 +40,12 @@ def initial_state(
             (source.url for source in competitor.competitor_sources),
             competitor.main_url,
             settings.SAVED_PAGE_LIMIT,
+        ),
+        product=ProductContext(
+            id=competitor.product.uuid,
+            name=competitor.product.name,
+            website=competitor.product.website,
+            description=competitor.product.description,
         ),
     )
 

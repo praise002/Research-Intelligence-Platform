@@ -157,6 +157,23 @@ class FakeExtractor:
         return self.page  # type: ignore[return-value]
 
 
+class FakeProductSite:
+    """The addresses of a product's site: `urls`, or an error when told to fail."""
+
+    def __init__(
+        self, urls: list[str] | None = None, error: Exception | None = None
+    ) -> None:
+        self.urls = ["https://product.example/pricing"] if urls is None else urls
+        self.error = error
+        self.calls: list[tuple[uuid.UUID, str]] = []
+
+    async def pages(self, product_id: uuid.UUID, website: str) -> list[str]:
+        self.calls.append((product_id, website))
+        if self.error:
+            raise self.error
+        return self.urls
+
+
 class FakeCommunity:
     """One post, at an address derived from the source's name."""
 

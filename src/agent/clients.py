@@ -60,6 +60,12 @@ class SearchClient(Protocol):
         ...
 
 
+class ProductSite(Protocol):
+    async def pages(self, product_id: uuid.UUID, website: str) -> list[str]:
+        """Up to three addresses of the product's site. Raises ServiceError."""
+        ...
+
+
 class PageExtractor(Protocol):
     async def extract(self, url: str, source_type: str = "website") -> str | None:
         """The page's text, or None when there is none to use."""
@@ -101,3 +107,5 @@ class ResearchClients:
     # and `extractor` may answer from a cache.
     fresh_search: SearchClient | None = None
     fresh_extractor: PageExtractor | None = None
+    # Without it, a product's site is not read.
+    product_site: ProductSite | None = None

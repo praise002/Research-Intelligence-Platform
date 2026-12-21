@@ -76,9 +76,10 @@ async def list_competitors(
     status_code=status.HTTP_201_CREATED,
     summary="Add a competitor",
     description=(
-        "Saves the competitor and returns at once. Its key pages are found in "
-        "the background: read `discovery_status` to follow that. The address "
-        "must be a public website."
+        "Saves the competitor under one of your products and returns at once. "
+        "Its key pages are found in the background: read `discovery_status` to "
+        "follow that. The address must be a public website. The same company can "
+        "be added under two products, once under each."
     ),
     responses={
         **_auth_errors,
@@ -97,7 +98,7 @@ async def add_competitor(
     service: Service,
 ) -> ApiResponse[CompetitorRead]:
     competitor = await service.add_competitor(
-        current_user.id, body.name, body.main_url, queue, session
+        current_user.id, body.product_id, body.name, body.main_url, queue, session
     )
     return ApiResponse(
         message="Competitor added", data=CompetitorRead.model_validate(competitor)

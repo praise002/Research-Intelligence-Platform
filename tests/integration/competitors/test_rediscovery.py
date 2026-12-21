@@ -18,6 +18,7 @@ from src.exceptions import ServiceError
 from src.jobs.exceptions import JobStepFailed
 from tests.integration.competitors.conftest import live_site, make_discovery
 from tests.integration.competitors.test_discovery import sitemap_site
+from tests.integration.products.conftest import ensure_product
 
 URL = "/api/v1/competitors"
 
@@ -52,7 +53,14 @@ def use_site(app, handler) -> None:
 
 
 async def add(client: AsyncClient) -> str:
-    response = await client.post(URL, json={"name": "Grey", "main_url": "grey.com"})
+    response = await client.post(
+        URL,
+        json={
+            "product_id": await ensure_product(client),
+            "name": "Grey",
+            "main_url": "grey.com",
+        },
+    )
     assert response.status_code == 201, response.text
     return response.json()["data"]["id"]
 

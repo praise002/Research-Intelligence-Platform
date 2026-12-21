@@ -34,6 +34,13 @@ def state(trigger_source: TriggerSource = TriggerSource.api):
         user_id=uuid.uuid4(),
         job_id=uuid.uuid4(),
         trigger_source=trigger_source,
+        # Described, so the report carries no "describe your product" warning.
+        product={
+            "id": uuid.uuid4(),
+            "name": "SupportIQ",
+            "website": None,
+            "description": "Answers support tickets.",
+        },
     )
 
 
@@ -60,7 +67,8 @@ async def test_run_research_with_fakes_returns_complete_report():
         assert f"### {quadrant}" in report
 
     sources = result["validated_sources"]
-    listed = report.split("## Sources")[1].strip().splitlines()
+    listed = report.split("## Sources")[1].split("### Your product")[0]
+    listed = listed.strip().splitlines()
     assert listed == [f"[{n}] {s['url']}" for n, s in enumerate(sources, start=1)]
     cited = {int(n) for n in re.findall(r"\[(\d+)\]", report.split("## Sources")[0])}
     assert cited and cited <= set(range(1, len(sources) + 1))

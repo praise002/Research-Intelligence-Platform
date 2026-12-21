@@ -16,6 +16,7 @@ def _public(attribute: str, name: str) -> object:
 PublicId = _public("uuid", "id")
 PublicUserId = _public("user_uuid", "user_id")
 PublicCompetitorId = _public("competitor_uuid", "competitor_id")
+PublicProductId = _public("product_uuid", "product_id")
 
 
 class ApiResponse(BaseModel, Generic[T]):

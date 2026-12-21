@@ -16,6 +16,7 @@ from src.config import settings
 from src.exceptions import ServiceError
 from src.jobs.exceptions import JobStepFailed
 from tests.integration.competitors.conftest import make_discovery
+from tests.integration.products.conftest import ensure_product
 
 URL = "/api/v1/competitors"
 
@@ -41,7 +42,14 @@ class Counting(SiteDiscovery):
 
 
 async def add(client: AsyncClient):
-    return await client.post(URL, json={"name": "Grey", "main_url": "grey.com"})
+    return await client.post(
+        URL,
+        json={
+            "product_id": await ensure_product(client),
+            "name": "Grey",
+            "main_url": "grey.com",
+        },
+    )
 
 
 async def read(client: AsyncClient, competitor_id: str) -> dict:

@@ -112,6 +112,45 @@ def pytest_unconfigure(config: pytest.Config) -> None:
         _containers.pop().stop()
 
 
+@pytest.fixture(scope="session", autouse=True)
+def competitors_get_a_product():
+    """
+    A competitor built straight in a test, without a product, is put under its
+    user's first product, made on the spot if there is none. The table still
+    refuses a competitor with no product, and the route still requires one
+    (tests/integration/competitors/test_product_link.py); this only spares the
+    many tests that build a row by hand from naming a product they never use.
+    """
+    from uuid import uuid4
+
+    from sqlalchemy import event, insert, select
+
+    from src.competitors.models import Competitor
+    from src.products.models import Product
+
+    def fill(mapper, connection, target) -> None:
+        if target.product_id is not None:
+            return
+        table = Product.__table__
+        found = connection.execute(
+            select(table.c.id)
+            .where(table.c.user_id == target.user_id)
+            .order_by(table.c.id)
+            .limit(1)
+        ).scalar()
+        if found is None:
+            found = connection.execute(
+                insert(table)
+                .values(uuid=uuid4(), user_id=target.user_id, name="Test product")
+                .returning(table.c.id)
+            ).scalar_one()
+        target.product_id = found
+
+    event.listen(Competitor, "before_insert", fill)
+    yield
+    event.remove(Competitor, "before_insert", fill)
+
+
 @pytest.fixture(autouse=True)
 def block_external_network(monkeypatch: pytest.MonkeyPatch) -> None:
     real_connect = socket.socket.connect

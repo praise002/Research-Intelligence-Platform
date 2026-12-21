@@ -153,7 +153,12 @@ async def test_run_research_removes_citations_without_a_source(written, kept):
     assert f"\n{kept}\n" in body
     assert "invented.example" not in result["report_content"]
     count = len(result["validated_sources"])
-    cited = {int(n) for n in re.findall(r"\[(\d+)\]", result["report_content"])}
+    cited = {
+        int(n)
+        for n in re.findall(
+            r"\[(\d+)\]", result["report_content"].split("### Your product")[0]
+        )
+    }
     assert cited <= set(range(1, count + 1))
 
 
