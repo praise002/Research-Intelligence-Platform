@@ -18,6 +18,7 @@ requirements; `REFACTOR_TODO.md` holds item detail and decisions. Each slice car
 | 007 Operate | approved 2026-11-29 |
 | 013 Rediscovery | approved 2026-12-20 |
 | 014 Real pages | approved 2026-12-20 |
+| 015 Your product | approved 2026-12-21 |
 
 ## Feature stories
 
@@ -472,7 +473,7 @@ service layer; API reference; security; third-party services; edge cases; known 
 
 ## Spec 014: Real pages
 
-- [ ] **014.1 Only the competitor's own website**
+- [x] **014.1 Only the competitor's own website**
   Becomes usable: a page of another domain is never saved as the competitor's own.
   Spec ref: R-SIT-5 to 7; AC-SIT-6 to 8
   Build: keep pages on the same host or a subdomain (ignoring `www.`) in every step, before robots.txt is asked of them.
@@ -480,13 +481,45 @@ service layer; API reference; security; third-party services; edge cases; known 
   Check yourself: add a site that lists another domain's pages, such as groovehq.com, and read its pages.
   Commit: `fix(competitors): keep only pages of the competitor's own website`
 
-- [ ] **014.2 Ask for a made-up address first**
+- [x] **014.2 Ask for a made-up address first**
   Becomes usable: a site that answers every address saves only its home page.
   Spec ref: R-SIT-1 to 4; AC-SIT-1 to 5
   Build: before trusting the common paths, request a made-up address; if it answers with success, trust the home page only.
   Verify (mechanical): `venv/bin/pytest tests -q`
-  Check yourself: add usesupportiq.com and read its pages; there should be one.
+  Check yourself: add any one-page site as a competitor (usesupportiq.com works as a sample, though it is the user's own product) and read its pages; there should be one.
   Commit: `fix(competitors): do not trust guessed pages on a site that answers everything`
+
+## Spec 015: Your product in the report
+
+- [ ] **015.1 The two profile fields**
+  Becomes usable: the user saves the product's website and a short description in the profile.
+  Spec ref: R-PRD-1 to 4; AC-PRD-1 to 6, 15
+  Build: `product_url` and `product_description` on `user`, one migration; the profile update and response; the public-address check; audit by field name; data export and erasure.
+  Verify (mechanical): `venv/bin/pytest tests -q`
+  Check yourself: set both through the API docs, read the profile, clear one with `null`.
+  Commit: `feat(profile): add the user's own product website and description`
+
+- [ ] **015.2 Read the product site when research starts**
+  Becomes usable: research knows what the product's pages say.
+  Spec ref: R-PRD-5 to 9; AC-PRD-7 to 10
+  Build: discovery of up to 3 pages of the product site, a 24-hour cache keyed by the user's uuid, the input guards, and a failure that becomes a warning; none of it counted as the competitor's sources.
+  Verify (mechanical): `venv/bin/pytest tests -q`
+  Check yourself: run research with a product site set, then again within a day and see that the site is not asked twice.
+  Commit: `feat(research): read the user's own product site when research starts`
+
+- [ ] **015.3 Use it in the report**
+  Becomes usable: Opportunities and Threats compare the competitor with the product.
+  Spec ref: R-PRD-10 to 14; AC-PRD-11 to 14
+  Build: the product's facts as extra numbered sources labelled as the user's own; the Opportunities and Threats wording; the warning when no product is set; the Sources marking.
+  Verify (mechanical): `venv/bin/pytest tests -q`
+  Check yourself: read a real report for one competitor, with and without a product set.
+  Commit: `feat(reports): write Opportunities and Threats against the user's own product`
+
+- [ ] **015.4 Feature story**
+  Spec ref: the feature stories rule at the top of this file
+  Build: update `docs/features/` for the profile and for reports.
+  Verify (mechanical): read it against the code.
+  Commit: `docs: describe the user's own product in the profile and reports`
 
 ## Revisions
 
@@ -594,4 +627,7 @@ service layer; API reference; security; third-party services; edge cases; known 
 - Spec 013.3 (2026-12-20): an edit that moves `main_url` to another website (host, ignoring `www.`, scheme, path and port) deletes the saved pages and the scan memory, bumps the search number and queues a search; the same website changes nothing else. A scan waits until a report from research asked for after the change exists (`website_changed_at`, migration `f5b7d9e1a3c6`, tested down and up). `update_competitor` now takes the queue. Not tried against the running app (`Check yourself`). Research already running at the moment of the change can still finish with the old site's content.
 - Spec 013.4 (2026-12-20): `llms.txt` links in Markdown form (with titles, `<>`, several to a line) and relative links are read, as well as bare addresses; links such as `mailto:`, `#` and `javascript:` are skipped. Only the first 500,000 bytes are read, and a line cut by the limit is dropped. Not tried against a real site's file (`Check yourself`).
 - Spec 013.5 (2026-12-20): every search also checks the home page and the four common paths; those that answer and that `robots.txt` allows are ranked with the listed pages, so a large site's missed pricing page is found (option B). Five more requests a search. A site that does not answer then keeps its listed pages. Spec 013 is built; `verify` and the commit are still to do.
-- Spec 013 live check (2026-12-20): discovery tried on giga.ai, forethought.ai, usepylon.com, helply.com and usesupportiq.com; the four competitors added through the running dev app and worker (10 pages each in 133s together); search again, the 409, a same-website edit and a move to groovehq.com and back all behaved as specified. Found G-150 and G-151.
+- Spec 013 live check (2026-12-20): discovery tried on the competitors giga.ai, forethought.ai, usepylon.com and helply.com, and on usesupportiq.com (the user's own product, used only as a sample one-page site); the four competitors added through the running dev app and worker (10 pages each in 133s together); search again, the 409, a same-website edit and a move to groovehq.com and back all behaved as specified. Found G-150 and G-151.
+- Spec 014.1 (2026-12-20): discovery keeps only pages on the competitor's host or a subdomain (ignoring `www.`), before ranking and before robots.txt is asked of them, so another domain is never contacted. Research still ranks whatever is saved, so pages saved earlier from another domain stay until a new search. Not tried on groovehq.com again (`Check yourself`).
+- Spec 014.2 (2026-12-20): before the home page and common paths are trusted, one made-up address (`/arcip-no-such-page-<8 hex>`) is asked for, unless robots.txt forbids it; a site that answers it with success, also after redirects, keeps only its home page from that step. One request more a search. The shared test site `live_site` now has the five pages and answers 404 otherwise. Live: usesupportiq.com gives 1 page; the four competitors still give 10. Spec 014 is built; `verify` and the commit are still to do.
+- Spec 015 (2026-12-21) approved: the user's own product (SupportIQ) enters reports through a website and a typed description; only Opportunities and Threats change; one product per user; a threat is a cheaper competitor or a feature the product's facts do not mention (G-156).

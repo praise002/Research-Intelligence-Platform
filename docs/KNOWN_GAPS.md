@@ -3,7 +3,7 @@
 Things that are untested, unfinished, risky or decided without being asked. Add to this file as work
 goes on; mark an entry closed with the date rather than deleting it.
 
-Last updated: 2026-12-20
+Last updated: 2026-12-21
 
 ## Waiting for you
 
@@ -302,12 +302,13 @@ Detail and proposed fixes are in [the feature plans](plans/README.md).
 
 | # | Gap or choice | Effect |
 |---|---|---|
-| G-150 | A site that answers 200 to every address (a "soft 404", e.g. usesupportiq.com, whose pages and `/sitemap.xml` all return the same app page) gets the home page and all four guessed paths saved, as if they existed. Seen on the real site 2026-12-20 | Research reads the same page five times |
-| G-151 | Pages on another domain are saved if the site lists them: groovehq.com (now Helply) saved `https://helply.com` among its five pages | Research treats it as the competitor's own page |
+| G-150 | Closed 2026-12-20 (014.2): a made-up address is asked for first, and a site that answers it keeps only its home page. The user's own site, usesupportiq.com (not a competitor, used as a sample one-page site), now gives one page. A site that blocks unknown addresses with a 403 still looks normal to the check | Fixed |
+| G-151 | Closed 2026-12-20 (014.1) for new searches: only the site's own host and subdomains are saved. Pages already saved from another domain stay until the next search | Fixed in part |
 | G-152 | The rate limit on `POST /competitors/{id}/discover` is per client address, not per user, and refused requests count | Users behind one address share 5 a minute |
 | G-153 | The scan hold after a change of website compares a job's database time with the application clock | A scan may start or wait one tick early or late |
 | G-154 | Only the development queue (Celery and Redis) was tried with real sites, 2026-12-20; real QStash needs a public address (007.7) | Signed delivery, retries and deduplication of numbered searches are unproven in production |
 | G-155 | Real discovery takes 25 to 51 seconds a site; Giga once hit a TLS handshake timeout on a sitemap URL and was still found | Well inside the 120 seconds, but slow sites will use more of it |
+| G-156 | Reports know nothing about the user's own product. The prompt asks for Opportunities and Threats "for the reader's company", but the profile holds only a `company` name that nothing reads, so both quadrants are written for an imagined software company. Found 2026-12-21 | Opportunities and Threats are guesses. Spec 015 (draft) |
 
 ## Recorded elsewhere
 

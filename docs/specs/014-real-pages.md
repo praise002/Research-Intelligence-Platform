@@ -11,7 +11,7 @@ The pages saved for a competitor exist and belong to the competitor's own websit
 
 Seen on real sites on 2026-12-20 (G-150, G-151):
 
-- usesupportiq.com is a single-page app that answers every address with the same page, so ARCIP saved
+- usesupportiq.com (the user's own product, not a competitor; used here only as a real example of a one-page site) is a single-page app that answers every address with the same page, so ARCIP saved
   five "pages" that were all one.
 - groovehq.com lists `https://helply.com`, its new owner, so a page of another domain was saved as the
   competitor's own.
