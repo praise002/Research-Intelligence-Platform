@@ -41,7 +41,7 @@
 | A citation points at a source that was collected | 100% | 100% by design (code removes the rest); unit tests | `tests/unit/agent` |
 | Report faithful to its sources (openevals judge, average over the golden set) | 0.90 or more | **0.873**, 2026-11-29, one run. The judge named speculation and claims wider than their source (G-113). The bar has not been compared with human judgement (G-105) | `evals/`, LangSmith |
 | Report relevant to what a marketing manager needs | 0.85 or more | Recorded in the same run; the judge found no distinct next-steps section in two reports (G-118) | same |
-| Wrong-company sources kept | 0 | **Not 0.** A different product named Giga AI passed the check and was reported as Giga (G-115, 2026-11-29). A photo-award page on `giga.global` passed on 2026-12-21. Two of three real Giga reports on 2026-12-21 contained a source about something else | evaluation notes; real runs |
+| Wrong-company sources kept | 0 | **Not 0 before 2026-12-21** (checks moved to a stronger model that day; not yet seen in a full real run). A different product named Giga AI passed the check and was reported as Giga (G-115, 2026-11-29). A photo-award page on `giga.global` passed on 2026-12-21. Two of three real Giga reports on 2026-12-21 contained a source about something else | evaluation notes; real runs |
 | Unsupported claim flagged in the report | Every one the judge finds | **Not met.** The in-app check said "clean" for all three reports in which the judge found unsupported claims (G-114). The opposite also happens: the warning "may not be supported" appeared on two of three real runs on 2026-12-21 and what it flagged was not captured, so its cause is unknown. It may be noisy as well as blind | same |
 | Product kept to Opportunities and Threats | 100% of reports | 1 of 3 real reports clean (the third, after the analysis prompt was fixed); the first two leaked it into the Executive Summary and Trends (G-157). Three runs is not a rate | real runs, 2026-12-21 |
 | A gap in the product worded as "your pages do not mention it" | 100% | The first and third real reports used "mentions" wording and stated no flat lack (the second was not read for this). Prompt text is tested; behaviour is read by hand | same |
@@ -116,8 +116,8 @@ Every run with real model calls needs the owner's go-ahead and a cost estimate.
 
 ## 8. Open before this is trusted
 
-1. **The factuality check is both blind and noisy**, and both it and the relevance check use the smallest model. Find out what it flags on a real report and whether a stronger model, or a check that quotes the unsupported sentence, fixes it (G-114, and the 2026-12-21 warning).
-2. **Wrong-company sources.** The relevance check sees 400 characters and the address, not whether the page's company matches the competitor's address (G-115). A cheap code rule (the page's own domain against the competitor's) would catch most.
+1. **Re-check the two checks on a full real run and on the 2026-11-29 blind cases.** Both now use a stronger model (G-114, G-115); the evidence is three and two saved inputs, not a rate.
+2. **Wrong-company sources** can still pass when a page is about another product with the same name and a plausible text. A check against the competitor's own pages is not built.
 3. **Cost and time per report** need a measured number before a plan price is set.
 4. **Real baseline.** More competitors than Giga, read by a person, and a human-checked faithfulness bar (G-105).
 5. **The product's wider facts.** The SupportIQ PRD (revenue signals, voice, WhatsApp, outcome pricing, African market) goes beyond what its public site says. The agent can only use what the user writes in the description or what the site shows, so a longer description is the way to give it more.
