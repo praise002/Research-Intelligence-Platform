@@ -155,6 +155,19 @@ def test_the_report_prompt_states_what_an_opportunity_and_a_threat_are():
     assert "never write that" in system.lower()
 
 
+def test_the_report_prompt_keeps_the_product_out_of_the_other_sections():
+    """G-157: the first real report compared with the product in its summary."""
+    system = build_report_prompt(
+        competitor_name="Acme",
+        analysis="a",
+        sources="s",
+        product_name="SupportIQ",
+    ).system
+
+    assert "Only Opportunities and Threats may mention SupportIQ" in system
+    assert "never cite a (your product) source for a claim about Acme" in system
+
+
 def test_the_report_prompt_without_a_product_is_what_it_was():
     plain = build_report_prompt(competitor_name="Acme", analysis="a", sources="s")
 

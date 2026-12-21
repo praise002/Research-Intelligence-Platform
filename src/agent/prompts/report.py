@@ -31,7 +31,14 @@ def build_report_prompt(
             "pages do not mention it, because a site's silence is not proof. Cite "
             "the competitor's source for what it offers."
         )
+        product_rules = (
+            f"- Only Opportunities and Threats may mention {you} or compare with it. "
+            "The Executive Summary, Strengths, Weaknesses and Trends describe the "
+            f"competitor alone, and never cite a (your product) source for a claim "
+            f"about {clean(competitor_name)}.\n"
+        )
     else:
+        product_rules = ""
         opportunities = (
             "Gaps the READER's company could exploit. This is about the reader, not "
             "the competitor: weak competitor support is an opportunity for the "
@@ -65,7 +72,7 @@ Rules:
 - Be direct, and write at least {min_words} words across the sections by using
   all the evidence in the analysis. Never pad.
 - Do not write a Sources section; it is added automatically.
-
+{product_rules}
 {DATA_RULE}"""
 
     user = (
