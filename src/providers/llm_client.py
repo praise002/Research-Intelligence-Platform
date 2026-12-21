@@ -9,8 +9,8 @@ Each role's provider and model come from settings. No LangChain here.
   - call_evaluator()        → EVALUATOR_*        grades it, with another model
   - call_query_generator()  → QUERY_GENERATOR_*  generates search queries
   - call_summariser()       → QUERY_GENERATOR_*  summarises one source
-  - call_factuality_check() → QUERY_GENERATOR_*  checks the report's claims
-  - call_relevance_check()  → QUERY_GENERATOR_*  spots off-topic sources
+  - call_factuality_check() → CHECKER_*          checks the report's claims
+  - call_relevance_check()  → CHECKER_*          spots off-topic sources
   - call_change_detector()  → QUERY_GENERATOR_*  finds changes for alerts
 
 Retries happen here only (the SDK's own are off) and only for failures that can
@@ -389,24 +389,24 @@ class LLMClient:
     async def call_factuality_check(
         self, system_prompt: str, report: str
     ) -> FactualityOutput:
-        """A second, cheap call that checks the report against its sources."""
+        """A second call, on the checker model, that checks the report against its sources."""
         return await self._call_validated(
-            role="query_generator",
+            role="checker",
             system_prompt=system_prompt,
             user_message=report,
-            max_tokens=settings.MAX_TOKENS_QUERIES,
+            max_tokens=settings.MAX_TOKENS_CHECK,
             parse=partial(parse_json, FactualityOutput),
         )
 
     async def call_relevance_check(
         self, system_prompt: str, sources: str
     ) -> RelevanceOutput:
-        """One cheap call that names the sources about something else."""
+        """One call, on the checker model, that names the sources about something else."""
         return await self._call_validated(
-            role="query_generator",
+            role="checker",
             system_prompt=system_prompt,
             user_message=sources,
-            max_tokens=settings.MAX_TOKENS_QUERIES,
+            max_tokens=settings.MAX_TOKENS_CHECK,
             parse=partial(parse_json, RelevanceOutput),
         )
 

@@ -84,6 +84,10 @@ class Settings(BaseSettings):
     EVALUATOR_MODEL: str = "gpt-6.1-terra"  # grades it, with another model
     QUERY_GENERATOR_PROVIDER: LLMProvider = "openai"
     QUERY_GENERATOR_MODEL: str = "gpt-5.4-nano"  # queries and summaries
+    # Relevance and factuality checks. The smallest model missed other companies'
+    # pages and flagged sound claims (G-114, G-115, replayed 2026-12-21).
+    CHECKER_PROVIDER: LLMProvider = "openai"
+    CHECKER_MODEL: str = "gpt-5.4-mini"
     FALLBACK_PROVIDER: LLMProvider = "openai"
     FALLBACK_MODEL: str = "gpt-4o-mini"
 
@@ -92,6 +96,7 @@ class Settings(BaseSettings):
     SYNTHESIS_REASONING_EFFORT: str = "low"
     EVALUATOR_REASONING_EFFORT: str = "low"
     QUERY_GENERATOR_REASONING_EFFORT: str = "none"
+    CHECKER_REASONING_EFFORT: str = "low"
     FALLBACK_REASONING_EFFORT: str = "low"
 
     TEMPERATURE: float = 0.3  # other models only; lower is more consistent
@@ -99,6 +104,7 @@ class Settings(BaseSettings):
     MAX_TOKENS: int = 4096  # synthesis output
     MAX_TOKENS_SUMMARY: int = 512  # one source summary
     MAX_TOKENS_QUERIES: int = 1024
+    MAX_TOKENS_CHECK: int = 2048  # a relevance or factuality check, reasoning included
     MAX_TOKENS_EVALUATION: int = 2048
     MAX_TOKENS_CHANGES: int = 2048  # the changes an alert scan found
 

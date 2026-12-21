@@ -195,6 +195,8 @@ def test_the_analysis_and_fact_check_prompts_know_the_own_sources():
     assert "(your product)" in synthesis.system
     assert "never to Acme" in synthesis.system
     assert "(your product)" in factuality.system
+    assert "do not mention" in factuality.system
+    assert "flag it only if a (your product) source does mention" in factuality.system
     assert (
         "(your product)" not in build_factuality_prompt(report="r", sources="s").system
     )

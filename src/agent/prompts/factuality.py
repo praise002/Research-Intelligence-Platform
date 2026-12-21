@@ -13,9 +13,12 @@ def build_factuality_prompt(
     if has_product:
         own = (
             "\nSources labelled (your product) support claims about the reader's "
-            "own product only. A claim about the competitor does not rest on them, "
-            "and a claim that the product lacks something is supported only if "
-            "it says that the product's pages do not mention it.\n"
+            "own product only. A claim about the competitor does not rest on them. "
+            "The product sources are only the start of its pages, so a statement "
+            'that "your pages do not mention" something is acceptable and is not '
+            "a claim to check: flag it only if a (your product) source does mention "
+            "it. A flat statement that the product lacks something is not "
+            "supported.\n"
         )
     system = f"""You check a report against the source summaries it was written from.
 Judge only whether the sources support it, not its style.

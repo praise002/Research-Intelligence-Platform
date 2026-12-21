@@ -207,11 +207,13 @@ def test_settings_default_models_are_all_priced():
     fields = type(settings).model_fields
     prices = fields["LLM_PRICES"].default
 
-    for role in ("SYNTHESIS", "EVALUATOR", "QUERY_GENERATOR", "FALLBACK"):
+    for role in ("SYNTHESIS", "EVALUATOR", "QUERY_GENERATOR", "CHECKER", "FALLBACK"):
         assert fields[f"{role}_MODEL"].default in prices
     assert fields["EVALUATOR_PROVIDER"].default == "openai"
     assert fields["EVALUATOR_MODEL"].default == "gpt-6.1-terra"
     assert fields["EVALUATOR_MODEL"].default != fields["SYNTHESIS_MODEL"].default
+    # The checks are not left to the smallest model (G-114, G-115).
+    assert fields["CHECKER_MODEL"].default != fields["QUERY_GENERATOR_MODEL"].default
 
 
 async def test_call_query_generator_retries_malformed_output():
@@ -278,7 +280,7 @@ async def test_call_evaluator_retries_score_out_of_range():
     assert len(requests) == 2
 
 
-async def test_call_factuality_check_uses_cheap_model_and_closed_verdicts():
+async def test_call_factuality_check_uses_the_checker_model_and_closed_verdicts():
     client = LLMClient()
     requests = replying(
         client,
@@ -289,7 +291,7 @@ async def test_call_factuality_check_uses_cheap_model_and_closed_verdicts():
     result = await client.call_factuality_check("system", "report")
 
     assert result.verdict == "fabricated"
-    assert requests[-1]["model"] == settings.QUERY_GENERATOR_MODEL
+    assert requests[-1]["model"] == settings.CHECKER_MODEL
     assert len(requests) == 2
 
 
@@ -301,7 +303,7 @@ async def test_call_formatter_uses_synthesis_model():
     assert requests[0]["model"] == settings.SYNTHESIS_MODEL
 
 
-async def test_call_relevance_check_uses_cheap_model_and_validates():
+async def test_call_relevance_check_uses_the_checker_model_and_validates():
     client = LLMClient()
     requests = replying(
         client, completion('{"unrelated": "none"}'), completion('{"unrelated": [2]}')
@@ -310,7 +312,7 @@ async def test_call_relevance_check_uses_cheap_model_and_validates():
     result = await client.call_relevance_check("system", "sources")
 
     assert result.unrelated == [2]
-    assert requests[-1]["model"] == settings.QUERY_GENERATOR_MODEL
+    assert requests[-1]["model"] == settings.CHECKER_MODEL
     assert len(requests) == 2
 
 
