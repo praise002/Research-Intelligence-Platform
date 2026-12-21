@@ -39,7 +39,7 @@
 | Measure | Target | Last recorded | Where it comes from |
 |---|---|---|---|
 | A citation points at a source that was collected | 100% | 100% by design (code removes the rest); unit tests | `tests/unit/agent` |
-| Report faithful to its sources (openevals judge, average over the golden set) | 0.90 or more | **0.873**, 2026-11-29, one run. The judge named speculation and claims wider than their source (G-113). The bar has not been compared with human judgement (G-105) | `evals/`, LangSmith |
+| Report faithful to its sources (openevals judge, average over the golden set) | 0.90 or more | **0.897** on 2026-12-21 (giga 0.88, notion 0.91, zendesk 0.90), up from 0.873 on 2026-11-29, still under the bar. The judge named speculation and claims wider than their source (G-113). The bar has not been compared with human judgement (G-105) | `evals/`, LangSmith |
 | Report relevant to what a marketing manager needs | 0.85 or more | Recorded in the same run; the judge found no distinct next-steps section in two reports (G-118) | same |
 | Wrong-company sources kept | 0 | **Not 0 before 2026-12-21** (checks moved to a stronger model that day; seen in one full real run on 2026-12-21: 12 sources, none from another company that was read). A different product named Giga AI passed the check and was reported as Giga (G-115, 2026-11-29). A photo-award page on `giga.global` passed on 2026-12-21. Two of three real Giga reports on 2026-12-21 contained a source about something else | evaluation notes; real runs |
 | Unsupported claim flagged in the report | Every one the judge finds | **Not met.** The in-app check said "clean" for all three reports in which the judge found unsupported claims (G-114). The opposite also happens: the warning "may not be supported" appeared on two of three real runs on 2026-12-21 and what it flagged was not captured, so its cause is unknown. It may be noisy as well as blind | same |
@@ -116,10 +116,10 @@ Every run with real model calls needs the owner's go-ahead and a cost estimate.
 
 ## 8. Open before this is trusted
 
-1. **Re-check the two checks on a full real run and on the 2026-11-29 blind cases.** Both now use a stronger model (G-114, G-115); the evidence is three and two saved inputs, not a rate.
+1. **The fact check still misses subtle overreach.** On the three golden reports (2026-12-21) it said `clean` for all while the judge scored 0.88, 0.91 and 0.90 for misattributed numbers and predictions beyond the sources (G-114). The original 2026-11-29 reports were not kept, so those exact cases cannot be replayed. Mean faithfulness 0.897 is just under the 0.90 bar (G-113): decide whether to tighten the writer or to lower the bar after a human has read them.
 2. **Wrong-company sources** can still pass when a page is about another product with the same name and a plausible text. A check against the competitor's own pages is not built.
 3. **Cost per report** is measured for model calls only. Search and page-reading prices are not in it, and it covers one competitor set.
-4. **Real baseline.** More competitors than Giga, read by a person, and a human-checked faithfulness bar (G-105).
+4. **A human reading.** Seven reports on four competitors exist for you to read in `rough/reports-2026-12-21-giga-for-supportiq/` (and three golden reports with the judge's comment on each). A person has to mark which claims are wrong before the 0.90 bar can be trusted (G-105). I cannot do this part.
 5. **The product's wider facts.** The SupportIQ PRD (revenue signals, voice, WhatsApp, outcome pricing, African market) goes beyond what its public site says. The agent can only use what the user writes in the description or what the site shows, so a longer description is the way to give it more.
 
 ## 9. Out of scope
