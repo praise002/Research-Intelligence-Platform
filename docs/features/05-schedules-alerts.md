@@ -47,7 +47,7 @@ cannot see Ada's alerts.
 |---|---|
 | One schedule for each user, daily or weekly, in any time zone | A separate schedule for each competitor, or monthly runs |
 | Pausing, which cancels waiting jobs, and resuming | Stopping a job that is already queued or running |
-| Running every competitor now | Running a chosen few at once (request each one instead) |
+| Running every competitor now (one whose pages are still being found is left out) | Running a chosen few at once (request each one instead) |
 | A daily scan of each competitor for pricing, feature, news and social changes | Immediate, minute-by-minute watching |
 | One email for each alert | A daily digest, or other channels |
 | Listing and reading your own alerts | Filtering, marking as read or deleting alerts |

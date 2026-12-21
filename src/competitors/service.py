@@ -5,7 +5,7 @@ they are found is in discovery.py.
 
 import uuid
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import NoReturn
 
 from sqlalchemy.exc import IntegrityError
@@ -30,7 +30,7 @@ from src.competitors.models import (
     Competitor,
     CompetitorSource,
 )
-from src.competitors.pipes import same_website
+from src.competitors.pipes import is_searching, same_website
 from src.competitors.repository import CompetitorRepository, CompetitorSourceRepository
 from src.config import settings
 from src.custom_logging import get_logger
@@ -175,16 +175,7 @@ class CompetitorService:
 
     @staticmethod
     def _search_running(competitor: Competitor) -> bool:
-        if competitor.discovery_status not in (
-            DiscoveryStatus.pending,
-            DiscoveryStatus.discovering,
-        ):
-            return False
-        requested = competitor.discovery_requested_at
-        if requested is None:  # saved before searches were timed
-            return False
-        age = timedelta(minutes=settings.DISCOVERY_STALE_MINUTES)
-        return datetime.now(UTC) - requested < age
+        return is_searching(competitor)
 
     async def _queue_discovery(
         self,

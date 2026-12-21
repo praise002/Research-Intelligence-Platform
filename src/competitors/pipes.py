@@ -4,6 +4,7 @@ Ranking a competitor's pages by their address (R-PIP-12). Plain rules, no model.
 
 import heapq
 from collections.abc import Iterable, Iterator
+from datetime import UTC, datetime, timedelta
 from urllib.parse import urlsplit
 
 from src.competitors.constants import (
@@ -14,6 +15,8 @@ from src.competitors.constants import (
     PRICING_SEGMENTS,
     PRODUCT_SEGMENTS,
 )
+from src.competitors.enums import DiscoveryStatus
+from src.config import settings
 
 # Lower is better
 PRICING_TIER, PRODUCT_TIER, NEWS_TIER, OTHER_TIER = range(4)
@@ -155,3 +158,20 @@ def rank_pages(urls: Iterable[str], base_url: str, limit: int) -> list[str]:
             pages[page] = (key, regional, kept[2], url)
     best = heapq.nsmallest(limit, pages.values(), key=lambda p: (p[0], p[2]))
     return [url for *_, url in best]
+
+
+def is_searching(competitor) -> bool:
+    """
+    Whether a search for the competitor's pages is under way. One asked for
+    DISCOVERY_STALE_MINUTES ago or longer is taken to be lost.
+    """
+    if competitor.discovery_status not in (
+        DiscoveryStatus.pending,
+        DiscoveryStatus.discovering,
+    ):
+        return False
+    requested = competitor.discovery_requested_at
+    if requested is None:  # saved before searches were timed
+        return False
+    age = timedelta(minutes=settings.DISCOVERY_STALE_MINUTES)
+    return datetime.now(UTC) - requested < age

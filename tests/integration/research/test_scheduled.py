@@ -402,3 +402,21 @@ async def test_live_clients_give_scans_uncached_search_and_pages(redis_client):
         assert isinstance(clients.extractor, CachedExtractor)
         assert isinstance(clients.fresh_search, SerperClient)
         assert isinstance(clients.fresh_extractor, WebPageExtractor)
+
+
+async def test_dispatch_leaves_out_a_competitor_whose_pages_are_still_being_found(
+    add_schedule, dispatch, db_session, session_factory
+):
+    """The competitor is picked up by the next run, once its pages are saved."""
+    await add_schedule(competitors=2)
+    waiting = (await db_session.exec(select(Competitor))).first()
+    waiting.discovery_status = "discovering"
+    waiting.discovery_requested_at = NOW - MINUTE
+    db_session.add(waiting)
+    await db_session.commit()
+
+    await dispatch()
+
+    started = await jobs(session_factory)
+    assert len(started) == 1
+    assert started[0].competitor_id != waiting.id

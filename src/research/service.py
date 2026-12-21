@@ -17,7 +17,9 @@ from src.audit.enums import UserAction
 from src.audit.recorder import record_user_action
 from src.auth.models import User
 from src.auth.repository import AuthRepository
+from src.competitors.exceptions import CompetitorNotReady
 from src.competitors.models import Competitor
+from src.competitors.pipes import is_searching
 from src.competitors.repository import CompetitorRepository
 from src.exceptions import NotFound, RateLimitExceeded, ServiceError
 from src.jobs.queue import JobQueue
@@ -69,6 +71,9 @@ class ResearchService:
         competitor = await self.competitor_repo.get_by_uuid(competitor_id, session)
         if not competitor or competitor.user_id != user_id:
             raise NotFound("Competitor not found")
+        # Before the daily limit, so a refused request does not use up a run.
+        if is_searching(competitor):
+            raise CompetitorNotReady()
 
         user, limit = await self._daily_limit(user_id, session)
         key = daily_limit_key(user.uuid)
@@ -96,7 +101,12 @@ class ResearchService:
         competitors = await self.competitor_repo.list_all_with_sources(user_id, session)
         if not competitors:
             return [], 0
+        total = len(competitors)
+        # Those still being searched for are left out, and use no run.
+        competitors = [item for item in competitors if not is_searching(item)]
         count = len(competitors)
+        if not count:
+            return [], total
         user, limit = await self._daily_limit(user_id, session)
         used = await redis.increment(
             daily_limit_key(user.uuid), DAY_SECONDS, amount=count
@@ -107,7 +117,7 @@ class ResearchService:
                 f"Running all {count} competitors needs more research runs than "
                 "you have left today"
             )
-        return await self._start(competitors, redis, queue, session, user), count
+        return await self._start(competitors, redis, queue, session, user), total
 
     async def _daily_limit(
         self, user_id: int, session: AsyncSession

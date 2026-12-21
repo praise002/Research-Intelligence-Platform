@@ -34,6 +34,19 @@ async def add_competitor(client: AsyncClient, name: str = "Grey") -> str:
     return response.json()["data"]["id"]
 
 
+async def pages_found(db_session) -> None:
+    """Research waits for a competitor's pages, so these tests mark them found."""
+    from sqlmodel import update
+
+    from src.competitors.enums import DiscoveryStatus
+    from src.db.models import Competitor
+
+    await db_session.exec(
+        update(Competitor).values(discovery_status=DiscoveryStatus.ready)
+    )
+    await db_session.commit()
+
+
 def told(rows: list) -> list[tuple]:
     return [
         (row.action, row.target_type, str(row.target_id), row.changed_fields)
@@ -82,10 +95,11 @@ async def test_refused_requests_are_not_recorded(auth_client: AsyncClient, entri
 
 
 async def test_research_requests_are_recorded_once_each(
-    auth_client: AsyncClient, current_user, job_queue, entries
+    auth_client: AsyncClient, current_user, job_queue, entries, db_session
 ):
     competitor_id = await add_competitor(auth_client)
     await add_competitor(auth_client, "Raenest")
+    await pages_found(db_session)
 
     one = await auth_client.post(
         "/api/v1/research/trigger", json={"competitor_id": competitor_id}
@@ -100,11 +114,12 @@ async def test_research_requests_are_recorded_once_each(
 
 
 async def test_research_that_cannot_be_queued_is_recorded_with_its_job(
-    auth_client: AsyncClient, job_queue, entries
+    auth_client: AsyncClient, job_queue, entries, db_session
 ):
     from src.exceptions import ServiceError
 
     competitor_id = await add_competitor(auth_client)
+    await pages_found(db_session)
     job_queue.error = ServiceError("queue down")
 
     response = await auth_client.post(

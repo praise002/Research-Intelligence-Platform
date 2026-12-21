@@ -26,6 +26,11 @@ class DiscoveryInProgress(ARCIPError):
     error_code = "discovery_in_progress"
 
 
+class CompetitorNotReady(ARCIPError):
+    message = "The pages of this competitor are still being found: try again shortly"
+    error_code = "competitor_not_ready"
+
+
 class SiteForbidsDiscovery(ARCIPError):
     """
     robots.txt forbids every page discovery could save. Trying again cannot help,

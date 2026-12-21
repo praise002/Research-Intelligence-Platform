@@ -17,6 +17,7 @@ from datetime import UTC, datetime, timedelta
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.alerts.repository import AlertRepository, ScanSourceRepository
+from src.competitors.pipes import is_searching
 from src.competitors.repository import CompetitorRepository
 from src.config import settings
 from src.custom_logging import get_logger
@@ -94,9 +95,13 @@ class ScheduledResearchService:
         """Create the jobs of one due schedule and move it on."""
         competitors = []
         if schedule.next_run_at is not None:  # else it only needs a next run
-            competitors = await self.competitor_repo.list_all_with_sources(
-                schedule.user_id, session
-            )
+            competitors = [
+                item
+                for item in await self.competitor_repo.list_all_with_sources(
+                    schedule.user_id, session
+                )
+                if not is_searching(item)  # its pages are not saved yet
+            ]
         if competitors:
             await self.checkpoint_repo.lock_release_times(session)
             interval = timedelta(minutes=settings.SCHEDULE_GROUP_INTERVAL_MINUTES)

@@ -4,12 +4,18 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from src.agent.state import ProductContext, ResearchState, new_state
+from src.competitors.enums import DiscoveryStatus
 from src.competitors.models import Competitor
 from src.competitors.pipes import rank_pages
 from src.config import settings
 from src.jobs.enums import JobTask
 from src.jobs.queue import JobQueue
 from src.research.enums import TriggerSource
+
+PAGES_NOT_FOUND_WARNING = (
+    "The competitor's own pages could not be found, so this report rests on "
+    "search results alone."
+)
 
 
 def daily_limit_key(user_id: uuid.UUID) -> str:
@@ -29,7 +35,7 @@ def initial_state(
     competitor: Competitor, job_id: uuid.UUID, trigger_source: TriggerSource
 ) -> ResearchState:
     """The state a run starts from. The competitor's sources must be loaded."""
-    return new_state(
+    state = new_state(
         competitor_id=competitor.uuid,
         competitor_name=competitor.name,
         competitor_url=competitor.main_url,
@@ -48,6 +54,9 @@ def initial_state(
             description=competitor.product.description,
         ),
     )
+    if competitor.discovery_status == DiscoveryStatus.failed:
+        state["warnings"].append(PAGES_NOT_FOUND_WARNING)
+    return state
 
 
 def interval_start(now: datetime, interval: timedelta) -> datetime:

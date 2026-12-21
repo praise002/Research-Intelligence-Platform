@@ -39,7 +39,7 @@ fails, Ada can ask ARCIP to search again.
 Their colleague Bola uses ARCIP too. Bola cannot see Ada's list, and if Bola guesses the ID of one
 of Ada's competitors, ARCIP answers that there is no such thing.
 
-When Ada requests research on Brightdesk, the saved pages are where it starts.
+When Ada requests research on Brightdesk, the saved pages are where it starts. If she asks a moment after adding it, before the pages are found, ARCIP says to try again shortly and uses none of her runs. "Run now" and the schedule leave such a competitor out until the next time.
 
 ## What it covers and leaves out
 
@@ -151,6 +151,7 @@ The list does not include pages; view one competitor to see them.
 | `competitor_already_exists` | 409 | This user already has that name |
 | `competitor_limit_reached` | 409 | The plan's cap is reached: 3 free, 15 paid (spec 011) |
 | `discovery_in_progress` | 409 | A search is running; after 15 minutes it is taken to be lost |
+| `competitor_not_ready` | 409 | Research was requested while the pages are still being found (`pending` or `discovering`, under 15 minutes). No run is used. Ask again when the status is `ready` |
 | `unsafe_url` | 422 | The address is not a public website, or cannot be resolved |
 | `validation_error` | 422 | A field is missing, blank, null or malformed |
 
@@ -190,7 +191,7 @@ nothing.
 - **Large sites.** A very large site may still be read only in part. The home page and the four
   common paths are now always checked, so a missed pricing page is found, but a page with an
   unusual address can still be missed.
-- **Research during discovery** starts without saved pages.
+- **A failed search** leaves a competitor with no saved pages. Research is still allowed, and its report opens with a warning that the competitor's own pages were not found.
 - **Research already running** when the website changes can still finish with the old site's content.
 - Ranking relies on English words in addresses.
 
