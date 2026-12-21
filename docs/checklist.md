@@ -18,7 +18,7 @@ requirements; `REFACTOR_TODO.md` holds item detail and decisions. Each slice car
 | 007 Operate | approved 2026-11-29 |
 | 013 Rediscovery | approved 2026-12-20 |
 | 014 Real pages | approved 2026-12-20 |
-| 015 Your product | approved 2026-12-21 |
+| 015 Your products | approved 2026-12-21 (revised the same day) |
 
 ## Feature stories
 
@@ -489,37 +489,45 @@ service layer; API reference; security; third-party services; edge cases; known 
   Check yourself: add any one-page site as a competitor (usesupportiq.com works as a sample, though it is the user's own product) and read its pages; there should be one.
   Commit: `fix(competitors): do not trust guessed pages on a site that answers everything`
 
-## Spec 015: Your product in the report
+## Spec 015: Your products in the report
 
-- [ ] **015.1 The two profile fields**
-  Becomes usable: the user saves the product's website and a short description in the profile.
-  Spec ref: R-PRD-1 to 4; AC-PRD-1 to 6, 15
-  Build: `product_url` and `product_description` on `user`, one migration; the profile update and response; the public-address check; audit by field name; data export and erasure.
+- [ ] **015.1 The product**
+  Becomes usable: the user creates, lists, changes and deletes products, each with a website and a description.
+  Spec ref: R-PRD-1 to 3, 9; AC-PRD-1 to 6, 12
+  Build: a `product` table (one migration); the routes; the plan limit (`FREE_PRODUCTS` 1, `PAID_PRODUCTS` 5) and its place in the plan summary; the public-address check; audit by field name; data export and erasure.
   Verify (mechanical): `venv/bin/pytest tests -q`
-  Check yourself: set both through the API docs, read the profile, clear one with `null`.
-  Commit: `feat(profile): add the user's own product website and description`
+  Check yourself: create two products through the API docs; the free plan refuses the second.
+  Commit: `feat(products): add the user's own products`
 
-- [ ] **015.2 Read the product site when research starts**
+- [ ] **015.2 Competitors belong to a product**
+  Becomes usable: every competitor is added to a product, and the same company can sit under two.
+  Spec ref: R-PRD-4 to 8; AC-PRD-7 to 11
+  Build: `product_id` on `competitor`, the name rule moved from the user to the product, the 409 on deleting a product that has competitors, and the migration that gives existing users one product.
+  Verify (mechanical): `venv/bin/pytest tests -q`, and the migration up, down and up on a database that holds competitors.
+  Check yourself: add the same competitor under two products; try to delete a product that has one.
+  Commit: `feat(competitors): add every competitor to a product`
+
+- [ ] **015.3 Read a product's site when research starts**
   Becomes usable: research knows what the product's pages say.
-  Spec ref: R-PRD-5 to 9; AC-PRD-7 to 10
-  Build: discovery of up to 3 pages of the product site, a 24-hour cache keyed by the user's uuid, the input guards, and a failure that becomes a warning; none of it counted as the competitor's sources.
+  Spec ref: R-PRD-10 to 14; AC-PRD-13 to 16
+  Build: discovery of up to 3 pages of the product's site, a 24-hour cache keyed by the product's uuid, the input guards, and a failure that becomes a warning; none of it counted as the competitor's sources.
   Verify (mechanical): `venv/bin/pytest tests -q`
   Check yourself: run research with a product site set, then again within a day and see that the site is not asked twice.
-  Commit: `feat(research): read the user's own product site when research starts`
+  Commit: `feat(research): read the product's own site when research starts`
 
-- [ ] **015.3 Use it in the report**
+- [ ] **015.4 Use it in the report**
   Becomes usable: Opportunities and Threats compare the competitor with the product.
-  Spec ref: R-PRD-10 to 14; AC-PRD-11 to 14
-  Build: the product's facts as extra numbered sources labelled as the user's own; the Opportunities and Threats wording; the warning when no product is set; the Sources marking.
+  Spec ref: R-PRD-15 to 20; AC-PRD-17 to 21
+  Build: the product's facts as extra numbered sources labelled as the user's own; the Opportunities and Threats wording; the warning when nothing is known; the Sources marking; the product's name on the report.
   Verify (mechanical): `venv/bin/pytest tests -q`
-  Check yourself: read a real report for one competitor, with and without a product set.
-  Commit: `feat(reports): write Opportunities and Threats against the user's own product`
+  Check yourself: read a real report for one competitor under two products.
+  Commit: `feat(reports): write Opportunities and Threats against the product`
 
-- [ ] **015.4 Feature story**
+- [ ] **015.5 Feature story**
   Spec ref: the feature stories rule at the top of this file
-  Build: update `docs/features/` for the profile and for reports.
+  Build: update `docs/features/` for products, competitors and reports.
   Verify (mechanical): read it against the code.
-  Commit: `docs: describe the user's own product in the profile and reports`
+  Commit: `docs: describe products, their competitors and the reports`
 
 ## Revisions
 
@@ -631,3 +639,5 @@ service layer; API reference; security; third-party services; edge cases; known 
 - Spec 014.1 (2026-12-20): discovery keeps only pages on the competitor's host or a subdomain (ignoring `www.`), before ranking and before robots.txt is asked of them, so another domain is never contacted. Research still ranks whatever is saved, so pages saved earlier from another domain stay until a new search. Not tried on groovehq.com again (`Check yourself`).
 - Spec 014.2 (2026-12-20): before the home page and common paths are trusted, one made-up address (`/arcip-no-such-page-<8 hex>`) is asked for, unless robots.txt forbids it; a site that answers it with success, also after redirects, keeps only its home page from that step. One request more a search. The shared test site `live_site` now has the five pages and answers 404 otherwise. Live: usesupportiq.com gives 1 page; the four competitors still give 10. Spec 014 is built; `verify` and the commit are still to do.
 - Spec 015 (2026-12-21) approved: the user's own product (SupportIQ) enters reports through a website and a typed description; only Opportunities and Threats change; one product per user; a threat is a cheaper competitor or a feature the product's facts do not mention (G-156).
+- Spec 015 revised (2026-12-21): one product per user became several; a product has many competitors and each competitor belongs to one product. 015.1 to 015.5 replace the earlier four slices. Approval is needed again.
+- Spec 015 (revised) approved 2026-12-21.
