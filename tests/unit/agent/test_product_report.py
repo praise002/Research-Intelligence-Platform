@@ -168,6 +168,17 @@ def test_the_report_prompt_keeps_the_product_out_of_the_other_sections():
     assert "never cite a (your product) source for a claim about Acme" in system
 
 
+def test_the_analysis_prompt_keeps_the_product_to_one_labelled_part():
+    """G-157: the comparisons came from the analysis, which the report keeps."""
+    system = build_synthesis_prompt(
+        competitor_name="Acme", sources="s", product_name="SupportIQ"
+    ).system
+
+    assert "Write about Acme alone" in system
+    assert "end with one part headed 'Against SupportIQ'" in system
+    assert "nothing about SupportIQ anywhere else" in system
+
+
 def test_the_report_prompt_without_a_product_is_what_it_was():
     plain = build_report_prompt(competitor_name="Acme", analysis="a", sources="s")
 

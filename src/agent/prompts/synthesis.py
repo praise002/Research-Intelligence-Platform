@@ -19,6 +19,9 @@ Some sources are labelled (your product): they are facts about {clean(product_na
 the reader's own product. Attribute them only to {clean(product_name)}, and
 never to {clean(competitor_name)}. Compare the two only where both have evidence. A source
 that does not mention something is not evidence that {clean(product_name)} lacks it.
+Write about {clean(competitor_name)} alone under the themes below, and put nothing
+about {clean(product_name)} in them. Then end with one part headed 'Against {clean(product_name)}'
+holding every comparison, and nothing about {clean(product_name)} anywhere else.
 """
     system = f"""You are a senior competitive intelligence analyst. Analyse the
 numbered source summaries and write a raw, evidenced analysis of the competitor.
