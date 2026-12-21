@@ -20,16 +20,35 @@ PRICING_TIER, PRODUCT_TIER, NEWS_TIER, OTHER_TIER = range(4)
 PAGE_SUFFIXES = (".html", ".htm", ".php", ".aspx")
 
 
+def _bare_host(url: str) -> str:
+    """The host in lower case without a leading "www."; empty if there is none."""
+    try:
+        host = urlsplit(url).hostname or ""
+    except ValueError:  # such as an unclosed IPv6 bracket
+        return ""
+    return host.lower().removeprefix("www.")
+
+
 def same_website(first: str, second: str) -> bool:
     """
     Whether two addresses are the same site: the host decides, ignoring
     capitals, a leading "www." and the scheme, path and port.
     """
+    return _bare_host(first) == _bare_host(second)
 
-    def host(url: str) -> str:
-        return (urlsplit(url).hostname or "").lower().removeprefix("www.")
 
-    return host(first) == host(second)
+def own_pages(urls: Iterable[str], base_url: str) -> Iterator[str]:
+    """
+    The addresses on the competitor's own website: its host or a subdomain of
+    it, so "notgrey.com" and "grey.com.evil.test" are not "grey.com" (R-SIT-5).
+    """
+    site = _bare_host(base_url)
+    if not site:
+        return
+    for url in urls:
+        host = _bare_host(url)
+        if host == site or host.endswith(f".{site}"):
+            yield url
 
 
 def _segments(path: str) -> list[str]:

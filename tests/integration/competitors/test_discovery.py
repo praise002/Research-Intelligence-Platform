@@ -737,3 +737,258 @@ async def test_discover_obeys_the_robots_txt_of_another_host_a_sitemap_lists():
     assert "https://docs.grey.com/guide/public" in urls
     assert "https://docs.grey.com/guide/private" not in urls
     assert ("docs.grey.com", "/guide/private") not in requested
+
+
+# 014.1: only pages of the competitor's own website (R-SIT-5 to 7)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://grey.com/pricing",
+        "http://grey.com",
+        "https://www.grey.com/pricing",
+        "https://docs.grey.com/start",
+        "https://a.b.grey.com/x",
+        "https://GREY.com:8443/pricing",
+    ],
+)
+def test_own_pages_keeps_the_site_and_its_subdomains(url: str):
+    from src.competitors.pipes import own_pages
+
+    assert list(own_pages([url], "https://grey.com")) == [url]
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://raenest.com/pricing",
+        "https://notgrey.com/pricing",  # ends with the same letters, not a subdomain
+        "https://grey.com.evil.test/pricing",
+        "https://evil.test/grey.com",
+        "https://grey.com@evil.test/pricing",  # the real host is after the @
+        "https://evil.test/?u=https://grey.com",
+        "https://93.184.216.34/pricing",
+        "/pricing",
+        "not a url",
+    ],
+)
+def test_own_pages_leaves_out_other_websites(url: str):
+    from src.competitors.pipes import own_pages
+
+    assert list(own_pages([url], "https://grey.com")) == []
+
+
+def test_own_pages_accepts_the_bare_domain_when_the_site_is_given_with_www():
+    from src.competitors.pipes import own_pages
+
+    urls = ["https://grey.com/a", "https://www.grey.com/b", "https://docs.grey.com/c"]
+
+    assert list(own_pages(urls, "https://www.grey.com")) == urls
+
+
+def multi_host_site(sitemap_urls: list[str], llms: str | None = None):
+    """The sitemap and llms.txt of grey.com, and what each host was asked."""
+    entries = "".join(f"<url><loc>{u}</loc></url>" for u in sitemap_urls)
+    sitemap = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+        f"{entries}</urlset>"
+    )
+    asked: list[tuple[str, str]] = []
+
+    def site(request: httpx.Request) -> httpx.Response:
+        # The transport connects to the checked address, so the name is the header.
+        host, path = request.headers["host"], request.url.path
+        asked.append((host, path))
+        if path == "/sitemap.xml" and sitemap_urls:
+            return httpx.Response(200, text=sitemap)
+        if path == "/llms.txt" and llms:
+            return httpx.Response(200, text=llms)
+        return httpx.Response(404)
+
+    return site, asked
+
+
+async def test_discover_saves_pages_of_the_site_and_its_subdomains_only():
+    """AC-SIT-6: the other domain is not contacted at all."""
+    site, asked = multi_host_site(
+        [
+            "https://grey.com/pricing",
+            "https://www.grey.com/features",
+            "https://docs.grey.com/start",
+            "https://raenest.com/pricing",
+        ]
+    )
+
+    pages = await make_discovery(site).discover("https://grey.com")
+
+    urls = [url for url, _ in pages]
+    assert sorted(urls) == [
+        "https://docs.grey.com/start",
+        "https://grey.com/pricing",
+        "https://www.grey.com/features",
+    ]
+    assert "raenest.com" not in {host for host, _ in asked}
+
+
+async def test_discover_accepts_pages_of_the_bare_domain_for_a_site_given_with_www():
+    """AC-SIT-7."""
+    site, _ = multi_host_site(
+        [
+            "https://grey.com/pricing",
+            "https://docs.grey.com/start",
+            "https://www.grey.com/features",
+        ]
+    )
+
+    pages = await make_discovery(site).discover("https://www.grey.com")
+
+    assert len(pages) == 3
+
+
+async def test_discover_a_rebranded_sites_list_of_the_new_domain_is_not_saved():
+    """The real case: groovehq.com lists helply.com, its new owner."""
+    site, asked = multi_host_site(
+        ["https://grey.com/", "https://grey.com/pricing", "https://raenest.com/"]
+    )
+
+    urls = [url for url, _ in await make_discovery(site).discover("https://grey.com")]
+
+    assert urls == ["https://grey.com/", "https://grey.com/pricing"]
+    assert "raenest.com" not in {host for host, _ in asked}
+
+
+async def test_discover_sitemap_of_only_another_domain_falls_through_to_llms_txt():
+    """AC-SIT-8, R-SIT-7."""
+    site, asked = multi_host_site(
+        ["https://raenest.com/pricing", "https://raenest.com/features"],
+        llms="https://grey.com/docs\nhttps://raenest.com/blog\n",
+    )
+
+    pages = await make_discovery(site).discover("https://grey.com")
+
+    assert [url for url, _ in pages if "docs" in url] == ["https://grey.com/docs"]
+    assert all("raenest.com" not in url for url, _ in pages)
+    assert "raenest.com" not in {host for host, _ in asked}
+
+
+async def test_discover_listings_of_only_another_domain_fall_through_to_common_paths():
+    """AC-SIT-8: neither list has a page of the site."""
+
+    def site(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/sitemap.xml":
+            return httpx.Response(
+                200,
+                text=(
+                    '<?xml version="1.0"?><urlset xmlns='
+                    '"http://www.sitemaps.org/schemas/sitemap/0.9">'
+                    "<url><loc>https://raenest.com/pricing</loc></url></urlset>"
+                ),
+            )
+        if path == "/llms.txt":
+            return httpx.Response(200, text="https://raenest.com/docs\n")
+        return httpx.Response(200 if path in ("/", "/pricing") else 404)
+
+    pages = await make_discovery(site).discover("https://grey.com")
+
+    assert [url for url, _ in pages] == ["https://grey.com", "https://grey.com/pricing"]
+    assert pages.guessed is True
+
+
+# 014.2: a site that answers every address does not "have" the common paths (R-SIT-1 to 4)
+
+MADE_UP = "no-such-page"
+
+
+def answers_everything(request: httpx.Request) -> httpx.Response:
+    """A single-page app: every address, even /sitemap.xml, gets the app."""
+    return httpx.Response(200, text="<!doctype html><title>App</title>")
+
+
+async def test_discover_site_that_answers_every_address_saves_only_its_home_page():
+    """AC-SIT-1: usesupportiq.com, as seen on 2026-12-20."""
+    pages = await make_discovery(answers_everything).discover("https://grey.com")
+
+    assert [url for url, _ in pages] == ["https://grey.com"]
+    assert pages.guessed is True
+
+
+async def test_discover_site_that_answers_every_address_still_saves_what_it_lists():
+    """AC-SIT-2, R-SIT-3: a site's own list is believed."""
+    sitemap = sitemap_site(["/pricing"])
+
+    def site(request: httpx.Request) -> httpx.Response:
+        listed = sitemap(request)
+        return listed if listed.status_code == 200 else answers_everything(request)
+
+    pages = await make_discovery(site).discover("https://grey.com")
+
+    assert [url for url, _ in pages] == ["https://grey.com", "https://grey.com/pricing"]
+    assert pages.guessed is False
+
+
+async def test_discover_site_where_only_pricing_exists_saves_home_and_pricing():
+    """AC-SIT-3."""
+    site, _ = answering({"/": 200, "/pricing": 200})
+
+    pages = await make_discovery(site).discover("https://grey.com")
+
+    assert [url for url, _ in pages] == ["https://grey.com", "https://grey.com/pricing"]
+
+
+async def test_discover_site_that_redirects_unknown_addresses_home_saves_only_home():
+    """AC-SIT-4, R-SIT-2."""
+
+    def site(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/":
+            return httpx.Response(200, text="Home")
+        return httpx.Response(302, headers={"location": "https://grey.com/"})
+
+    pages = await make_discovery(site).discover("https://grey.com")
+
+    assert [url for url, _ in pages] == ["https://grey.com"]
+
+
+async def test_discover_judges_common_paths_as_before_when_the_made_up_address_fails():
+    """AC-SIT-5, R-SIT-4."""
+
+    def site(request: httpx.Request) -> httpx.Response:
+        if MADE_UP in request.url.path:
+            raise httpx.ReadTimeout("slow")
+        return httpx.Response(200 if request.url.path in ("/", "/pricing") else 404)
+
+    pages = await make_discovery(site).discover("https://grey.com")
+
+    assert [url for url, _ in pages] == ["https://grey.com", "https://grey.com/pricing"]
+
+
+async def test_discover_asks_for_one_different_made_up_address_a_search():
+    asked: list[str] = []
+
+    def site(request: httpx.Request) -> httpx.Response:
+        if MADE_UP in request.url.path:
+            asked.append(request.url.path)
+        return httpx.Response(200 if request.url.path in ("/", "/pricing") else 404)
+
+    await make_discovery(site).discover("https://grey.com")
+    await make_discovery(site).discover("https://grey.com")
+
+    assert len(asked) == 2 and asked[0] != asked[1]
+
+
+async def test_discover_does_not_ask_for_a_made_up_address_robots_txt_forbids():
+    asked: list[str] = []
+
+    def site(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nDisallow: /arcip-\n")
+        if "arcip-" in request.url.path:
+            asked.append(request.url.path)
+        return httpx.Response(200 if request.url.path in ("/", "/pricing") else 404)
+
+    pages = await make_discovery(site).discover("https://grey.com")
+
+    assert asked == []
+    assert [url for url, _ in pages] == ["https://grey.com", "https://grey.com/pricing"]

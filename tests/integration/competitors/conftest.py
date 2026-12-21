@@ -28,14 +28,15 @@ def not_found(request: httpx.Request) -> httpx.Response:
     return httpx.Response(404)
 
 
+PAGES = ("/", "/pricing", "/features", "/blog", "/about")
+
+
 def live_site(request: httpx.Request) -> httpx.Response:
-    """A site with no sitemap, robots.txt or llms.txt, whose pages all exist."""
-    if (
-        request.url.path in ("/robots.txt", "/llms.txt")
-        or "sitemap" in request.url.path
-    ):
-        return httpx.Response(404)
-    return httpx.Response(200)
+    """
+    A site with no sitemap, robots.txt or llms.txt that has the home page and
+    the four common paths and nothing else, as a real site does.
+    """
+    return httpx.Response(200 if request.url.path in PAGES else 404)
 
 
 def make_discovery(handler=not_found, **kwargs):

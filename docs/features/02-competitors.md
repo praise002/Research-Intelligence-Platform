@@ -79,7 +79,7 @@ Three steps are tried in order. Each runs only if the one before found nothing u
 |---|---|
 | 1 | The site's sitemaps, found through `robots.txt` and common locations |
 | 2 | The site's `llms.txt`: Markdown links, relative links and bare addresses, from its first 500,000 bytes |
-| 3 | The home page and four guessed paths (`/pricing`, `/features`, `/blog`, `/about`), kept only if they answer |
+| 3 | The home page and four guessed paths (`/pricing`, `/features`, `/blog`, `/about`), kept only if they answer. First a made-up address is asked for: a site that answers that too answers everything, so only its home page is kept |
 
 Step 3 also runs beside step 1 or 2, so that a page a large site's sitemap missed is still found. The
 pages it finds join the listed ones and are ranked with them. When it finds no listing at all, its
@@ -87,8 +87,10 @@ pages stand alone, and a later search does not replace saved pages with them.
 
 ### Choosing the ten pages
 
-Every page found in a step is ranked by its address ([pipes.py](../../src/competitors/pipes.py)),
-using word lists in [constants.py](../../src/competitors/constants.py). No model is involved.
+Only pages on the competitor's own website are kept: its host or a subdomain, ignoring `www.`. A page
+of another domain, such as a new owner's, is dropped before anything is asked of it. The rest are
+ranked by their address ([pipes.py](../../src/competitors/pipes.py)), using word lists in
+[constants.py](../../src/competitors/constants.py). No model is involved.
 
 | Order | Pages |
 |---|---|
@@ -173,6 +175,7 @@ nothing.
 |---|---|
 | The site has no sitemap or `llms.txt` | The home page and those guessed paths that answer are saved |
 | The site does not answer | The attempt fails and is tried again; after 3, `failed` |
+| The site answers every address (a one-page app) | Only its home page is saved from step 3; pages its own sitemap or `llms.txt` lists are still believed |
 | `robots.txt` forbids a page | It is not saved. If it forbids every page, `failed` at once |
 | The site is slow | Pages found before the time limit are kept; with none, the home page and guessed paths are checked |
 | A listed page points to a private address | It is dropped and the next best takes its place |
@@ -183,6 +186,7 @@ nothing.
 
 ## Known gaps
 
+- **A company with pages on a second domain** (docs on `example.io` for `example.com`) loses those pages.
 - **Large sites.** A very large site may still be read only in part. The home page and the four
   common paths are now always checked, so a missed pricing page is found, but a page with an
   unusual address can still be missed.

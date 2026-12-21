@@ -14,6 +14,7 @@ that forbids everything raises SiteForbidsDiscovery.
 import asyncio
 import re
 import time
+import uuid
 from http import HTTPStatus
 from itertools import islice, takewhile
 from urllib.parse import urljoin, urlsplit
@@ -27,7 +28,7 @@ from usp.web_client.abstract_client import (
 )
 
 from src.competitors.exceptions import SiteForbidsDiscovery, SourceDiscoveryFailed
-from src.competitors.pipes import is_other_language, rank_pages
+from src.competitors.pipes import is_other_language, own_pages, rank_pages
 from src.config import settings
 from src.custom_logging import get_logger
 from src.providers.robots import RobotsRules
@@ -44,6 +45,9 @@ log = get_logger(__name__)
 
 # Tried, after the home page, only when no listing gave a page.
 FALLBACK_PATHS = ["/pricing", "/features", "/blog", "/about"]
+# Asked for to learn whether a site answers every address (R-SIT-1). A new
+# suffix each time, so no site can have learned to answer it.
+MADE_UP_PATH = "/arcip-no-such-page-"
 MAX_PAGES = 10
 # Ranked candidates, with spares for any that turn out not to be public.
 MAX_CANDIDATES = 3 * MAX_PAGES
@@ -221,7 +225,12 @@ class SiteDiscovery:
                         if not urls:
                             listed = await self._from_llms_txt(client, base_url)
                             urls = await self._public_only(
-                                rank_pages(listed, base_url, MAX_CANDIDATES), robots
+                                rank_pages(
+                                    own_pages(listed, base_url),
+                                    base_url,
+                                    MAX_CANDIDATES,
+                                ),
+                                robots,
                             )
                 except TimeoutError:
                     log.warning("competitor.discovery.timed_out", url=base_url)
@@ -272,8 +281,10 @@ class SiteDiscovery:
     ) -> list[tuple[str, str]]:
         """
         The home page and common paths that robots.txt allows and that exist.
-        A site that cannot be reached raises SourceDiscoveryFailed; one that
-        allows none of them raises SiteForbidsDiscovery.
+        A site that answers a made-up address with success answers everything,
+        so only its home page is believed (R-SIT-1). A site that cannot be
+        reached raises SourceDiscoveryFailed; one that allows none of them
+        raises SiteForbidsDiscovery.
         """
         if await robots.is_down(base_url):
             raise SourceDiscoveryFailed()
@@ -282,13 +293,14 @@ class SiteDiscovery:
         if not allowed:
             raise SiteForbidsDiscovery()
 
-        statuses = dict(
-            zip(
-                allowed,
-                await asyncio.gather(*(self._status(client, url) for url in allowed)),
-                strict=True,
-            )
-        )
+        made_up = f"{base_url}{MADE_UP_PATH}{uuid.uuid4().hex[:8]}"
+        ask = [*allowed, made_up] if await robots.allows(made_up) else allowed
+        answers = await asyncio.gather(*(self._status(client, url) for url in ask))
+        statuses = dict(zip(ask, answers, strict=True))
+        made_up_status = statuses.pop(made_up, None)
+        answers_everything = made_up_status is not None and 200 <= made_up_status < 300
+        if answers_everything:
+            log.info("competitor.discovery.answers_every_address", url=base_url)
         if base_url in statuses:
             home = statuses[base_url]
             if home is None or home == HTTPStatus.TOO_MANY_REQUESTS or home >= 500:
@@ -296,7 +308,9 @@ class SiteDiscovery:
         found = [
             (url, "website")
             for url, status in statuses.items()
-            if status is not None and self._exists(url == base_url, status)
+            if status is not None
+            and (url == base_url or not answers_everything)
+            and self._exists(url == base_url, status)
         ]
         if not found:
             raise SourceDiscoveryFailed()
@@ -374,7 +388,10 @@ class SiteDiscovery:
             )
             pages = islice(tree.all_pages(), MAX_SCANNED_PAGES)
             in_time = takewhile(lambda _: time.monotonic() < scan_deadline, pages)
-            return rank_pages((page.url for page in in_time), base_url, MAX_CANDIDATES)
+            # Only the site's own pages are ranked, so another domain's cannot
+            # take a place, and is never contacted (R-SIT-5, R-SIT-6).
+            own = own_pages((page.url for page in in_time), base_url)
+            return rank_pages(own, base_url, MAX_CANDIDATES)
 
     async def _from_llms_txt(
         self, client: httpx.AsyncClient, base_url: str
