@@ -308,7 +308,8 @@ Detail and proposed fixes are in [the feature plans](plans/README.md).
 | G-153 | The scan hold after a change of website compares a job's database time with the application clock | A scan may start or wait one tick early or late |
 | G-154 | Only the development queue (Celery and Redis) was tried with real sites, 2026-12-20; real QStash needs a public address (007.7) | Signed delivery, retries and deduplication of numbered searches are unproven in production |
 | G-155 | Real discovery takes 25 to 51 seconds a site; Giga once hit a TLS handshake timeout on a sitemap URL and was still found | Well inside the 120 seconds, but slow sites will use more of it |
-| G-156 | Reports know nothing about the user's own product. The prompt asks for Opportunities and Threats "for the reader's company", but the profile holds only a `company` name that nothing reads, so both quadrants are written for an imagined software company. Found 2026-12-21 | Opportunities and Threats are guesses. Spec 015 (draft) |
+| G-156 | Reports know nothing about the user's own product. The prompt asks for Opportunities and Threats "for the reader's company", but the profile holds only a `company` name that nothing reads, so both quadrants are written for an imagined software company. Found 2026-12-21 | Opportunities and Threats are guesses. Closed by spec 015 (2026-12-21) |
+| G-157 | In the first real report written against a product (Giga under SupportIQ), the Executive Summary also compared the competitor with the product and cited the product's page for a claim about the competitor, although only Opportunities and Threats should change. The Opportunities and Threats were sound and said "your pages mention" rather than stating a lack. The report also carried the "may not be supported" warning. Found 2026-12-21 | Small leak of the product into other sections; the prompt could say to keep the product out of everything but Opportunities and Threats |
 
 ## Recorded elsewhere
 

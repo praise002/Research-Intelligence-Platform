@@ -13,7 +13,7 @@
 | # | Severity | Location | Finding | Why it matters | Remediation |
 |---|---|---|---|---|---|
 | 1 | minor (fixed) | `src/agent/nodes.py` `_product_unreadable` | Decides that "the site already has its own warning" by looking for the word "website" in any warning text | A future warning that mentions a website would silently hide the "Describe your product" warning | Keep a named constant for the unreadable-site warning and compare with it |
-| 2 | minor (open) | `tests/unit/agent/test_product_report.py` | The Opportunities and Threats wording is pinned by substrings ("cheaper", "feature") only | A rewrite that keeps the words but loses the meaning would pass | Do one real run on SupportIQ against giga.ai and read the report (already in the spec's risks) |
+| 2 | minor (closed by a real run) | `tests/unit/agent/test_product_report.py` | The Opportunities and Threats wording is pinned by substrings ("cheaper", "feature") only | A rewrite that keeps the words but loses the meaning would pass | Do one real run on SupportIQ against giga.ai and read the report (already in the spec's risks) |
 | 3 | minor (fixed) | `docs/features/README.md`, `docs/features/08-products.md` | The story says 015.2 to 015.4 are unverified | Stale as soon as this passes | Update the State column when committing |
 
 Known, not counted: G-113 to G-115 (report accuracy), G-152 to G-155.
@@ -62,3 +62,7 @@ venv/bin/ruff format --check src tests
 ## After the report
 
 Finding 1 fixed: the warning is a named constant and is matched exactly. Finding 3 fixed: the story's state is updated. Finding 2 stays open: it needs one real research run, which spends credits and has not been approved. The agent tests were re-run after the change (127 passed); the full suite had passed just before it.
+
+## Real run (2026-12-21)
+
+One research job on the dev app for Giga under the SupportIQ product (completed, 9 competitor sources plus 2 own, `### Your product` listed apart as [10] and [11]). Opportunities were drawn from SupportIQ's page (free plan, one queue for chat and email, grounded replies) against Giga's demo-led, unpriced motion. Threats named Giga's voice and outcome claims and fast rollout, worded as what SupportIQ's page "mentions", with no flat claim that the product lacks something. Problems seen, recorded as G-157: the Executive Summary also compared with SupportIQ and cited [11] for a claim about Giga, and the report carried the "may not be supported" warning. Not a blocker.
