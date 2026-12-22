@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft for owner review, 2026-12-21. Written from the code, specs 003, 004, 007, 013, 014 and 015, the first evaluation (2026-11-29) and three real runs on 2026-12-21 |
+| **Status** | Draft for owner review, updated 2026-12-22. Written from the code, specs 003, 004, 007, 013, 014 and 015, the first evaluation (2026-11-29) and three real runs on 2026-12-21 |
 | **Covers** | The research agent: finding and reading sources, writing a competitor report for the user's product, checking it, and scanning for changes for alerts. It does not cover accounts, billing, schedules, email delivery or the admin routes |
 | **Numbers from** | Recorded results with their dates. A target marked *proposed* is for the owner to confirm. Nothing here comes from real user traffic: no user has used it yet |
 
@@ -64,9 +64,11 @@ Numbers come from one evaluation run and three real reports about one competitor
 | A citation or address that does not exist | Code removes it (`remove_unsupported_citations`) | Removed |
 | A report too short, uncited or missing a section | Output rules | Rewritten with the feedback, up to 2 times, then returned with a warning |
 | A weak report | The grader (average of coverage, accuracy, actionability, structure under 4.0) | Rewritten; ungraded reports are returned with a warning |
-| The product leaking into other sections, or its page cited for the competitor | The report and analysis prompts (G-157), then a code check on the finished report (G-158) | Rewritten up to 2 times, then returned with a warning |
+| The product leaking into other sections, or its page cited for the competitor | The report and analysis prompts (G-157), then a code check on the finished report (G-158), matching the product name as a whole word ("Flow" is not in "workflow") | Rewritten up to 2 times, then returned with a warning |
 | The product's site cannot be read | Treated as a warning, never a failure (R-PRD-12) | Report goes on, with a warning |
 | Nothing known about the product | A "Describe your product" warning (R-PRD-18) | Prompts as before |
+| Research asked for before the competitor's own pages are found | A single request is refused with 409 `competitor_not_ready` while the search is under way (under 15 minutes), and uses no run. "Run now" leaves that competitor out. A scheduled run includes it, with a warning that its pages were still being found | The pages are the most reliable facts, so a manual run waits for them; an unattended run cannot be asked again, so it runs and says why it is weaker |
+| The competitor's search for its own pages failed | Research is allowed; the report opens with a warning that its own pages could not be found | Search results alone |
 | The writer model fails | Retries with backoff, then the backup model | Report from the backup; the model used is not shown (G-107) |
 | A step times out or crashes | Checkpoint and queue redelivery, 3 attempts | Resumes; then marks the job failed |
 | One user floods the service | Daily run limit, checked before any model call | 429, no model call |
@@ -94,6 +96,8 @@ Numbers come from one evaluation run and three real reports about one competitor
 | Situation | What the user sees |
 |---|---|
 | The competitor has no readable pages and search finds nothing | A failed job and no report |
+| Research requested while the competitor's pages are still being found | `competitor_not_ready` (409), nothing started, no run used. A scheduled run goes ahead with a warning |
+| The competitor's search for its pages failed | A report with a warning that its own pages could not be found |
 | Fewer than 5 sources | A report with a warning at the top |
 | The product's site cannot be read | A report with a warning; the description alone is used |
 | No product detail at all | A report with the "Describe your product" warning |
