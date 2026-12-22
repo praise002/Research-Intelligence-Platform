@@ -74,6 +74,7 @@ def experiment_metadata() -> dict:
         "prompt_versions": versions,
         "summary_model": settings.QUERY_GENERATOR_MODEL,
         "synthesis_model": settings.SYNTHESIS_MODEL,
+        "checker_model": settings.CHECKER_MODEL,
         "grader_model": settings.EVALUATOR_MODEL,
         "judge_model": settings.EVALUATOR_MODEL,
     }

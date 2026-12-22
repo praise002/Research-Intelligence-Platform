@@ -55,3 +55,27 @@ def test_no_product_means_no_such_check():
     )
 
     assert failures == []
+
+
+def test_a_short_product_name_inside_another_word_is_not_a_mention():
+    """verify finding 1: "Flow" must not fail on "workflow"."""
+    report = report_with(summary="It sells a workflow tool and is paid monthly.")
+
+    failures, _ = run_all_output_guards(
+        report.replace("SupportIQ", "Flow"),
+        source_count=9,
+        product_name="Flow",
+        own_numbers={2, 3},
+    )
+
+    assert failures == []
+
+
+def test_the_product_name_as_a_whole_word_still_fails_in_any_case():
+    report = report_with(summary="Then FLOW wins.").replace("SupportIQ", "Flow")
+
+    failures, _ = run_all_output_guards(
+        report, source_count=9, product_name="Flow", own_numbers={2, 3}
+    )
+
+    assert any("Opportunities and Threats" in failure for failure in failures)

@@ -80,7 +80,8 @@ def check_product_sections(
     sources (G-157, G-158). The sources list is left out of the check.
     """
     allowed = ("opportunities", "threats")
-    name = product_name.lower()
+    # A whole word: "Flow" is not in "workflow".
+    name = re.compile(rf"(?<!\w){re.escape(product_name)}(?!\w)", re.IGNORECASE)
     heading = ""
     for line in _body(report).splitlines():
         if line.startswith("#"):
@@ -89,7 +90,7 @@ def check_product_sections(
         if any(heading.startswith(section) for section in allowed):
             continue
         cited = {int(n) for n in re.findall(r"\[(\d+)\]", line)}
-        if name in line.lower() or cited & own_numbers:
+        if name.search(line) or cited & own_numbers:
             log.warning("guardrail.output.product_outside_sections")
             return False, (
                 "The product is mentioned outside Opportunities and Threats: "

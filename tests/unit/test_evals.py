@@ -252,6 +252,7 @@ def test_experiment_metadata_names_prompt_versions_and_models():
 
     assert metadata["judge_model"] == settings.EVALUATOR_MODEL
     assert metadata["synthesis_model"] == settings.SYNTHESIS_MODEL
+    assert metadata["checker_model"] == settings.CHECKER_MODEL
     versions = metadata["prompt_versions"]
     assert {"summaries", "synthesis", "report", "factuality"} <= set(versions)
     assert versions == experiment_metadata()["prompt_versions"]
