@@ -539,7 +539,7 @@ service layer; API reference; security; third-party services; edge cases; known 
   Check yourself: read the relevance prompt for a competitor with and without saved pages.
   Commit: `feat(research): compare sources with what the competitor is`
 
-- [ ] **016.2 Replay and one real report**
+- [x] **016.2 Replay and one real report**
   Becomes usable: G-115 has a measured result.
   Spec ref: AC-SAM-7
   Build: replay the saved 23-source inputs with the real model; run one real report on Giga; record both in G-115 and the PRD. Spends credits, so ask first.
@@ -668,4 +668,4 @@ service layer; API reference; security; third-party services; edge cases; known 
 - Scheduled runs and competitors still being searched (2026-12-22): a scheduled run includes a competitor whose pages are still being found, with a warning in its report; "run now" still leaves it out (option C of the verify finding).
 - Spec 016 (2026-12-22) drafted, awaiting approval: the relevance check gets a 600-character reference cut from the competitor's own first saved page, so a page about another company with the same name is dropped (G-115). No new call, model or route.
 - Spec 016.1 (2026-12-22): the relevance prompt gets a `<reference>`: the first 600 characters (`RELEVANCE_REFERENCE_CHARS`) of the competitor's first-ranked saved page among the sources read, found by `reference_for` in the new `src/agent/pipes.py` (also in later rounds, from the validated sources). With it the prompt adds a rule to drop a same-named company or product that is not the one described and to keep a source it cannot settle; without one the prompt is unchanged. No new call, model or route. The test of saved pages not being judged now looks at the sources section only. Tests written first (3 prompt tests and the graph test failed for the right reason); G-115 stays open until 016.2.
-
+- Spec 016.2 (2026-12-22): replay on the saved 23 and 14 source batches gave the same kept sources with and without the reference (no wrong-company page in them to drop); on an invented set (2 plausible same-name tools, 1 photo app, 3 real Giga pages) the reference dropped the plausible ones in 5 of 6 draws and never a real page. One real report on Giga: 9 competitor sources, none obviously about another company (not opened), the product only in Opportunities and Threats. Files are in `rough/reports-2026-12-21-giga-for-supportiq/` (`run5-with-reference.md`, `replay-reference.json`). G-115 stays open.
