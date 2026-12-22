@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from src.agent.state import ProductContext, ResearchState, new_state
 from src.competitors.enums import DiscoveryStatus
 from src.competitors.models import Competitor
-from src.competitors.pipes import rank_pages
+from src.competitors.pipes import is_searching, rank_pages
 from src.config import settings
 from src.jobs.enums import JobTask
 from src.jobs.queue import JobQueue
@@ -15,6 +15,12 @@ from src.research.enums import TriggerSource
 PAGES_NOT_FOUND_WARNING = (
     "The competitor's own pages could not be found, so this report rests on "
     "search results alone."
+)
+
+
+PAGES_STILL_BEING_FOUND_WARNING = (
+    "The competitor's own pages were still being found when this report "
+    "started, so it rests on search results alone."
 )
 
 
@@ -56,6 +62,8 @@ def initial_state(
     )
     if competitor.discovery_status == DiscoveryStatus.failed:
         state["warnings"].append(PAGES_NOT_FOUND_WARNING)
+    elif is_searching(competitor):
+        state["warnings"].append(PAGES_STILL_BEING_FOUND_WARNING)
     return state
 
 

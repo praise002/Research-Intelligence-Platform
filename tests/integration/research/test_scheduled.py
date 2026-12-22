@@ -404,10 +404,10 @@ async def test_live_clients_give_scans_uncached_search_and_pages(redis_client):
         assert isinstance(clients.fresh_extractor, WebPageExtractor)
 
 
-async def test_dispatch_leaves_out_a_competitor_whose_pages_are_still_being_found(
+async def test_dispatch_runs_a_competitor_whose_pages_are_still_being_found_with_a_warning(
     add_schedule, dispatch, db_session, session_factory
 ):
-    """The competitor is picked up by the next run, once its pages are saved."""
+    """Nobody is there to ask again, so it runs, and the report says why it is weaker."""
     await add_schedule(competitors=2)
     waiting = (await db_session.exec(select(Competitor))).first()
     waiting.discovery_status = "discovering"
@@ -418,5 +418,12 @@ async def test_dispatch_leaves_out_a_competitor_whose_pages_are_still_being_foun
     await dispatch()
 
     started = await jobs(session_factory)
-    assert len(started) == 1
-    assert started[0].competitor_id != waiting.id
+    assert len(started) == 2
+    async with session_factory() as session:
+        states = {
+            job.competitor_id: (await session.get(JobCheckpoint, job.id)).state
+            for job in started
+        }
+    assert any("still being found" in w for w in states[waiting.id]["warnings"])
+    others = [state for key, state in states.items() if key != waiting.id]
+    assert all(state["warnings"] == [] for state in others)

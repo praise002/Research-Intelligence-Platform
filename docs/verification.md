@@ -14,7 +14,7 @@
 |---|---|---|---|---|---|
 | 1 | major (fixed) | `src/agent/output_guards.py` `check_product_sections` | The product name is matched as a plain substring (`name in line.lower()`). A product named "Flow" fails on the word "workflow" in the Executive Summary; "Pay" on "payment"; "AI" on almost any line. Reproduced: `check_product_sections(report, "Flow", {2})` returns failed for a report whose only mention is "workflow" | Such a user's reports are rewritten twice for nothing (extra cost), then shown with a false warning on every report | Match the name as a whole word (`\b` around the escaped name, case-insensitive); add a test with "Flow" and "workflow" |
 | 2 | minor (fixed) | `src/evals/runner.py` `experiment_metadata` | The experiment records the summary, synthesis, grader and judge models but not `CHECKER_MODEL`, which now runs the relevance and factuality checks | Two evaluation runs with different checker models look the same in LangSmith (G-107) | Add `checker_model` to the metadata |
-| 3 | minor (open) | `src/research/scheduled.py`, `run_all` | A competitor skipped because its pages are still being found is left out of the whole run; on a weekly schedule that is a week without its report. The user is told only by the "1 of 2" message on run-now, not on a schedule | A new competitor added just before the schedule fires is silently missed for a week | Either document it (done in the feature story) or start it once its search ends |
+| 3 | minor (fixed: option C, 2026-12-22) | `src/research/scheduled.py`, `run_all` | A competitor skipped because its pages are still being found is left out of the whole run; on a weekly schedule that is a week without its report. The user is told only by the "1 of 2" message on run-now, not on a schedule | A new competitor added just before the schedule fires is silently missed for a week | Either document it (done in the feature story) or start it once its search ends |
 
 Known, not counted: G-113 (faithfulness 0.897 against 0.90), G-114 (fact check misses subtle overreach), G-115 (a same-named product can pass), G-105, G-106.
 
@@ -53,3 +53,5 @@ venv/bin/ruff format --check src tests
 ## After `--fix` (2026-12-22)
 
 Finding 1: the product name is matched as a whole word, case-insensitively (`(?<!\w)name(?!\w)`); two tests added ("Flow" inside "workflow" passes; "FLOW" as a word still fails). Finding 2: `checker_model` is in the experiment metadata, with its test. Finding 3 stays open: it needs a decision on starting a skipped competitor once its search ends. Re-run: `venv/bin/pytest -q` 1318 passed, 1 warning in 397.39s (0:06:37); `ruff check` and `ruff format --check` clean.
+
+Finding 3: a scheduled run now includes a competitor whose pages are still being found, and its report opens with "The competitor's own pages were still being found when this report started, so it rests on search results alone." Run-now still leaves it out.

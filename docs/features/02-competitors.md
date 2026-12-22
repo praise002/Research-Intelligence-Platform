@@ -39,7 +39,7 @@ fails, Ada can ask ARCIP to search again.
 Their colleague Bola uses ARCIP too. Bola cannot see Ada's list, and if Bola guesses the ID of one
 of Ada's competitors, ARCIP answers that there is no such thing.
 
-When Ada requests research on Brightdesk, the saved pages are where it starts. If she asks a moment after adding it, before the pages are found, ARCIP says to try again shortly and uses none of her runs. "Run now" and the schedule leave such a competitor out until the next time.
+When Ada requests research on Brightdesk, the saved pages are where it starts. If she asks a moment after adding it, before the pages are found, ARCIP says to try again shortly and uses none of her runs. "Run now" leaves such a competitor out. A scheduled run does not: nobody is there to ask again, so it runs, and its report opens with a warning that the pages were still being found.
 
 ## What it covers and leaves out
 
