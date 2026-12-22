@@ -23,6 +23,7 @@ from src.agent.input_guards import (
     run_all_input_guards,
 )
 from src.agent.output_guards import run_all_output_guards
+from src.agent.pipes import reference_for
 from src.agent.prompts.changes import build_changes_prompt
 from src.agent.prompts.evaluation import build_evaluation_prompt
 from src.agent.prompts.factuality import build_factuality_prompt
@@ -486,6 +487,9 @@ class ResearchNodes:
             competitor_name=state["competitor_name"],
             competitor_url=state["competitor_url"],
             sources=[(s["url"], s["content"][:RELEVANCE_CHARS]) for s in sources],
+            reference=reference_for(
+                state["saved_pages"], [*state["validated_sources"], *trusted]
+            ),
         )
         try:
             result = await self.clients.llm.call_relevance_check(

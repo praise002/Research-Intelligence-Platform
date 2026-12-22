@@ -531,7 +531,7 @@ service layer; API reference; security; third-party services; edge cases; known 
 
 ## Spec 016: Telling a competitor from a company with the same name
 
-- [ ] **016.1 A reference for the relevance check**
+- [x] **016.1 A reference for the relevance check**
   Becomes usable: a page about another company with the competitor's name is dropped before the report.
   Spec ref: R-SAM-1 to 9; AC-SAM-1 to 6
   Build: cut a 600-character reference from the first saved page read in the run; pass it to `build_relevance_prompt` with the comparison and keep-when-unsure rules; keep it in later rounds; add `RELEVANCE_REFERENCE_CHARS`.
@@ -667,3 +667,5 @@ service layer; API reference; security; third-party services; edge cases; known 
 - Research waits for a competitor's pages (2026-12-21): `POST /research/trigger` answers 409 `competitor_not_ready` while a search for the pages is under way (`pending` or `discovering`, under `DISCOVERY_STALE_MINUTES`) and uses no run; "run now" and the schedule leave such a competitor out; a `failed` search is allowed and the report opens with a warning that its own pages were not found. Shared rule: `is_searching` in `src/competitors/pipes.py`.
 - Scheduled runs and competitors still being searched (2026-12-22): a scheduled run includes a competitor whose pages are still being found, with a warning in its report; "run now" still leaves it out (option C of the verify finding).
 - Spec 016 (2026-12-22) drafted, awaiting approval: the relevance check gets a 600-character reference cut from the competitor's own first saved page, so a page about another company with the same name is dropped (G-115). No new call, model or route.
+- Spec 016.1 (2026-12-22): the relevance prompt gets a `<reference>`: the first 600 characters (`RELEVANCE_REFERENCE_CHARS`) of the competitor's first-ranked saved page among the sources read, found by `reference_for` in the new `src/agent/pipes.py` (also in later rounds, from the validated sources). With it the prompt adds a rule to drop a same-named company or product that is not the one described and to keep a source it cannot settle; without one the prompt is unchanged. No new call, model or route. The test of saved pages not being judged now looks at the sources section only. Tests written first (3 prompt tests and the graph test failed for the right reason); G-115 stays open until 016.2.
+

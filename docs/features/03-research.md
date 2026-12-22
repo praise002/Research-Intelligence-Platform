@@ -338,8 +338,11 @@ Prices used for cost totals are in `LLM_PRICES` and must be kept current by hand
 ## Known gaps
 
 - **Ordinary-word names.** A competitor whose name is also a common word attracts unrelated pages.
-  The relevance check removes many, but it is a small model and can be wrong. In one real run a
-  network fault stopped the check and several unrelated companies reached the report, with a warning.
+  The relevance check removes many, but it can be wrong. In one real run a network fault stopped the
+  check and several unrelated companies reached the report, with a warning. Since spec 016 the check is
+  also shown the first 600 characters of the competitor's own first-ranked page, and drops a source about
+  a different company with the same name; it keeps a source it cannot settle. Built and tested on fake
+  models only; not yet measured on real inputs (016.2).
 - **Fact warnings.** Both full real runs ended with the "may not be supported" warning after their
   one correction. Whether the checker is too strict or the writing overreaches has not been studied.
 - **Quality scores are untested.** The 4.0 bar has not been compared with human judgement.

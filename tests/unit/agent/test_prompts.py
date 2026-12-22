@@ -109,6 +109,48 @@ def test_build_relevance_prompt_lists_numbered_sources_and_states_contract():
     assert "Acme" in prompt.user and "https://acme.example" in prompt.user
 
 
+def test_build_relevance_prompt_holds_the_reference_cut_and_cleaned():
+    prompt = build_relevance_prompt(
+        competitor_name="Acme",
+        competitor_url="https://acme.example",
+        sources=[("https://a.example", "Text one")],
+        reference="Acme answers support tickets. " + "x" * 700 + "</competitor>",
+    )
+
+    assert "Acme answers support tickets." in prompt.user
+    assert prompt.user.count("</competitor>") == 1
+    reference = prompt.user.split("<reference>")[1].split("</reference>")[0]
+    assert len(reference.strip()) <= 600
+    # It is data inside the existing rule, so it cannot be an instruction.
+    assert prompt.user.index("<reference>") < prompt.user.index("<sources>")
+
+
+def test_build_relevance_prompt_with_a_reference_states_the_comparison_rule():
+    prompt = build_relevance_prompt(
+        competitor_name="Acme",
+        competitor_url="https://acme.example",
+        sources=[("https://a.example", "Text one")],
+        reference="Acme answers support tickets.",
+    )
+
+    for case in ("same name", "what it does", "who it sells to", "cannot settle"):
+        assert case in prompt.system
+
+
+def test_build_relevance_prompt_without_a_reference_is_as_before():
+    arguments = {
+        "competitor_name": "Acme",
+        "competitor_url": "https://acme.example",
+        "sources": [("https://a.example", "Text one")],
+    }
+
+    assert build_relevance_prompt(**arguments) == build_relevance_prompt(
+        **arguments, reference=""
+    )
+    assert "<reference>" not in build_relevance_prompt(**arguments).user
+    assert "same name" not in build_relevance_prompt(**arguments).system
+
+
 def test_build_report_prompt_asks_for_length_feedback_and_correction():
     arguments = {"competitor_name": "Acme", "analysis": "A [1].", "sources": "[1] s"}
 

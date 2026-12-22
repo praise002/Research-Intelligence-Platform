@@ -1,6 +1,6 @@
 # Spec 016: Telling a competitor from a company with the same name
 
-**Status:** Draft, awaiting approval.
+**Status:** Approved (2026-12-22).
 **Depends on:** specs 003, 013, 014
 **Answers:** G-115 (a different product with the same name passes the relevance check) and the open item 2
 in `docs/AGENT_PRD.md`.

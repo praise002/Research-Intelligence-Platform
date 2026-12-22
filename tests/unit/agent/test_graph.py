@@ -555,7 +555,8 @@ async def test_run_research_saved_pages_are_not_judged_for_relevance():
     judged = [
         p for r, p in zip(llm.roles, llm.prompts, strict=True) if r == "relevance"
     ]
-    assert not [p for p in judged if "saved-" in p]
+    # The reference may name a saved page; the sources judged may not.
+    assert not [p for p in judged if "saved-" in p.split("<sources>")[1]]
 
 
 async def test_run_research_saved_pages_are_fetched_once():
@@ -567,3 +568,29 @@ async def test_run_research_saved_pages_are_fetched_once():
     )
 
     assert extractor.urls == SAVED[:1]
+
+
+async def test_run_research_gives_the_relevance_check_the_first_saved_page_as_reference():
+    llm = FakeLLM()
+
+    await run_research(state_with_pages(SAVED[:2]), clients(llm=llm))
+
+    judged = [
+        p for r, p in zip(llm.roles, llm.prompts, strict=True) if r == "relevance"
+    ]
+    assert judged
+    reference = judged[0].split("<reference>")[1].split("</reference>")[0]
+    assert SAVED[0] in reference
+    assert SAVED[1] not in reference
+
+
+async def test_run_research_without_saved_pages_asks_without_a_reference():
+    llm = FakeLLM()
+
+    await run_research(state(), clients(llm=llm))
+
+    judged = [
+        p for r, p in zip(llm.roles, llm.prompts, strict=True) if r == "relevance"
+    ]
+    assert judged
+    assert not [p for p in judged if "<reference>" in p]
