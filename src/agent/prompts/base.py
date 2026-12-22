@@ -9,7 +9,7 @@ import re
 from dataclasses import dataclass
 
 _PROMPT_TAGS = re.compile(
-    r"<\s*/?\s*(?:competitor|source|sources|raw_analysis|report|previous_feedback|correction|known_alerts)\b"
+    r"<\s*/?\s*(?:competitor|reference|source|sources|raw_analysis|report|previous_feedback|correction|known_alerts)\b"
     r"[^>]*>",
     re.IGNORECASE,
 )
