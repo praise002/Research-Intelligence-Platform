@@ -529,6 +529,24 @@ service layer; API reference; security; third-party services; edge cases; known 
   Verify (mechanical): read it against the code.
   Commit: `docs: describe products, their competitors and the reports`
 
+## Spec 016: Telling a competitor from a company with the same name
+
+- [ ] **016.1 A reference for the relevance check**
+  Becomes usable: a page about another company with the competitor's name is dropped before the report.
+  Spec ref: R-SAM-1 to 9; AC-SAM-1 to 6
+  Build: cut a 600-character reference from the first saved page read in the run; pass it to `build_relevance_prompt` with the comparison and keep-when-unsure rules; keep it in later rounds; add `RELEVANCE_REFERENCE_CHARS`.
+  Verify (mechanical): `venv/bin/pytest tests -q`
+  Check yourself: read the relevance prompt for a competitor with and without saved pages.
+  Commit: `feat(research): compare sources with what the competitor is`
+
+- [ ] **016.2 Replay and one real report**
+  Becomes usable: G-115 has a measured result.
+  Spec ref: AC-SAM-7
+  Build: replay the saved 23-source inputs with the real model; run one real report on Giga; record both in G-115 and the PRD. Spends credits, so ask first.
+  Verify (mechanical): `venv/bin/pytest tests -q`
+  Check yourself: read the dropped sources' addresses in the replay.
+  Commit: `docs: record the same-name check result`
+
 ## Revisions
 
 - The `implement` and `verify` skills were rewritten for ARCIP on 2026-11-28 (part of R-42; the other clinic-project skills remain).
@@ -648,3 +666,4 @@ service layer; API reference; security; third-party services; edge cases; known 
 - Spec 015.5 (2026-12-21): new story `docs/features/08-products.md`; products added to the README table; the research and report stories mention the product's pages, the extra sources, the warnings and `product_name`. Read against the code for routes, error codes and limits.
 - Research waits for a competitor's pages (2026-12-21): `POST /research/trigger` answers 409 `competitor_not_ready` while a search for the pages is under way (`pending` or `discovering`, under `DISCOVERY_STALE_MINUTES`) and uses no run; "run now" and the schedule leave such a competitor out; a `failed` search is allowed and the report opens with a warning that its own pages were not found. Shared rule: `is_searching` in `src/competitors/pipes.py`.
 - Scheduled runs and competitors still being searched (2026-12-22): a scheduled run includes a competitor whose pages are still being found, with a warning in its report; "run now" still leaves it out (option C of the verify finding).
+- Spec 016 (2026-12-22) drafted, awaiting approval: the relevance check gets a 600-character reference cut from the competitor's own first saved page, so a page about another company with the same name is dropped (G-115). No new call, model or route.
