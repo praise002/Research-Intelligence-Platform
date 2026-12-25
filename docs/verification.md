@@ -4,7 +4,7 @@
 **Date:** 2026-12-25
 **Blockers:** 0
 **Major:** 0
-**Minor:** 3
+**Minor:** 1 (findings 1 and 2 fixed 2026-12-25)
 **Verdict:** PASS
 **Not verified:** a real resend. Nothing was run against Resend, QStash or a real mail server, and the running app was not called over HTTP, because a resend sends a real email and the skill says to ask first. The route is tested through the app with a stand-in queue and a stand-in mail send.
 
@@ -12,8 +12,8 @@
 
 | # | Severity | Location | Finding | Why it matters | Remediation |
 |---|---|---|---|---|---|
-| 1 | minor | `scripts/smoke.py` | The smoke script has no line for `delivery_status` or `POST /reports/{id}/resend`; the `implement` skill asks each behaviour-changing slice to add one | A boot-and-serve check will not notice the route breaking | Add a line that reads `delivery_status` on a listed report. Leave the resend itself out, since it queues a real email |
-| 2 | minor | `tests/integration/reports/test_resend.py:62` | `test_resend_ends_sent_when_the_mail_works` takes a `monkeypatch` argument it never uses | Noise | Remove the argument |
+| 1 | minor (fixed) | `scripts/smoke.py` | The smoke script has no line for `delivery_status` or `POST /reports/{id}/resend`; the `implement` skill asks each behaviour-changing slice to add one | A boot-and-serve check will not notice the route breaking | Add a line that reads `delivery_status` on a listed report. Leave the resend itself out, since it queues a real email |
+| 2 | minor (fixed) | `tests/integration/reports/test_resend.py:62` | `test_resend_ends_sent_when_the_mail_works` takes a `monkeypatch` argument it never uses | Noise | Remove the argument |
 | 3 | minor | `src/reports/dependencies.py:44` | `limit_resends` counts before ownership is checked, so asks for unknown or other users' report IDs use the caller's own five | Harmless (the caller only limits themselves) but it also counts refused 409s (G-162) | Known and recorded as G-162. Count only asks that reach the report if it matters |
 
 Known, not counted: G-160 (no email or push), G-161 (alerts cannot be resent), G-163 (no real resend tried).

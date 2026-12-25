@@ -60,7 +60,6 @@ async def test_resend_ends_sent_when_the_mail_works(
     save_report,
     job_queue,
     session_factory,
-    monkeypatch,
 ):
     from src.reports.delivery import ReportDeliveryService
 

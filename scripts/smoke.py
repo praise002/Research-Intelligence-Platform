@@ -77,6 +77,13 @@ def research(client: httpx.Client, competitor_id: str) -> None:
         report = client.get(f"{REPORTS}/{saved[0]['id']}")
         hidden = "quality_score" not in report.text
         check("read report, score hidden", report, 200, hidden)
+        status = report.json()["data"].get("delivery_status")
+        check(
+            "report says whether it was emailed",
+            report,
+            200,
+            status in {"sent", "pending", "not_sent"},
+        )
 
 
 def main() -> int:
