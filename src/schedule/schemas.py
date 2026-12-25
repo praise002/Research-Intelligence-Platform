@@ -20,6 +20,7 @@ class ScheduleUpdate(BaseModel):
     scheduled_time: time | None = None  # local to `timezone`, to the minute
     timezone: str | None = None
     status: ScheduleStatus | None = None  # pause / resume
+    alerts_enabled: bool | None = None  # daily change scans on / off
 
     @field_validator("*", mode="before")
     @classmethod
@@ -51,6 +52,7 @@ class ScheduleRead(BaseModel):
     scheduled_time: time
     timezone: str
     status: ScheduleStatus
+    alerts_enabled: bool
     created_at: datetime | None
     updated_at: datetime | None
 

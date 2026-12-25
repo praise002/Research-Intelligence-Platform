@@ -152,4 +152,5 @@ pagination with `meta`, and requirement IDs cited in comments.
 | D60 | Sign-out (2026-12-19) | Tokens belong to a session in Redis, so signing out cancels access tokens too, at one read per request |
 | D61 | Audit logs (2026-12-19) | SupportIQ's two tables without tenant, reason or values; append-only by database trigger; kept 2 years |
 | D62 | Audit rows of erased accounts (2026-12-19) | Kept, with the email blanked in the erasing transaction |
+| D64 | Alerts switch (2026-12-25, spec 018) | `schedule.alerts_enabled` (default true) extends D40: a scan needs an active schedule and alerts on. Turning it off cancels waiting scans only; reports are unaffected |
 | D63 | Ids (2026-12-19, spec 012) | Integer `id` primary key inside the database; a unique `uuid` is all the outside sees |

@@ -51,7 +51,7 @@ cannot see Ada's alerts.
 | A daily scan of each competitor for pricing, feature, news and social changes | Immediate, minute-by-minute watching |
 | One email for each alert | A daily digest, or other channels |
 | Listing and reading your own alerts | Filtering, marking as read or deleting alerts |
-| | Switching alerts off while keeping scheduled reports |
+| | Alerts without an active schedule |
 
 ## How it works
 
@@ -67,6 +67,7 @@ nothing, and nothing runs until you set `status` to `active`.
 | `scheduled_time` | `HH:MM`, on the clock of `timezone` |
 | `timezone` | A name such as `Europe/London`; capitals matter |
 | `status` | `active` or `paused` |
+| `alerts_enabled` | `true` (default) or `false`: whether daily alert scans run |
 
 Changing to daily clears the weekday. Changing back to weekly sets Monday unless you give another.
 
@@ -116,6 +117,10 @@ already queued or running finish, and the emails for saved results are still sen
 not touched. Resuming does not bring cancelled jobs back: research waits for the next due date, and a
 cancelled scan is due again straight away.
 
+Setting `alerts_enabled` to `false` cancels only the waiting scans; scheduled research and its reports
+carry on. Setting it back to `true` revives nothing: a competitor with no scan in the last 24 hours is
+scanned at the next tick.
+
 ### Run now
 
 Run now creates an `on_demand` job for every competitor and queues them at once, whether the schedule
@@ -129,7 +134,7 @@ and scans use no daily runs.
 
 A competitor is scanned when all of these are true:
 
-- its owner's account is enabled and their schedule is active;
+- its owner's account is enabled, their schedule is active and `alerts_enabled` is true;
 - it has at least one report;
 - no scan of it was started in the last `ALERT_SCAN_INTERVAL_HOURS` (24).
 
@@ -172,7 +177,7 @@ Defined in [schedule/models.py](../../src/schedule/models.py),
 
 | Table | Fields |
 |---|---|
-| `Schedule` | `id`, `user_id` (one per user), `frequency`, `day_of_week`, `scheduled_time`, `timezone`, `status`, `next_run_at`, `last_run_at`, `created_at`, `updated_at` |
+| `Schedule` | `id`, `user_id` (one per user), `frequency`, `day_of_week`, `scheduled_time`, `timezone`, `status`, `alerts_enabled`, `next_run_at`, `last_run_at`, `created_at`, `updated_at` |
 | `Alert` | `id`, `user_id`, `competitor_id`, `job_id`, `signal_type`, `content`, `source_url`, `created_at`, `delivered_at`, `email_pending`, `delivery_attempts`, `delivery_lease_until` |
 | `ScanSource` | `competitor_id`, `url_hash`, `content_hash`, `seen_at`: what each source said when last judged. A research run adds sources not yet recorded and changes none |
 | `JobCheckpoint` | `release_at`: when a job started by the timer may be queued |
@@ -203,7 +208,7 @@ All routes need an access token (see [01 Identity](01-identity.md)), sent as
 | Method and path | Body or query | Returns |
 |---|---|---|
 | `GET /api/v1/schedule` | | Your schedule; `created_at` and `updated_at` are `null` until you save one |
-| `PATCH /api/v1/schedule` | Any of `frequency`, `day_of_week`, `scheduled_time`, `timezone`, `status`; none may be `null` | The saved schedule |
+| `PATCH /api/v1/schedule` | Any of `frequency`, `day_of_week`, `scheduled_time`, `timezone`, `status`, `alerts_enabled`; none may be `null` | The saved schedule |
 | `POST /api/v1/schedule/run-now` | | 202 with `job_ids` and `status`; the message says how many of your competitors started |
 | `GET /api/v1/alerts` | `limit` (1 to 100, default 20), `offset` | A page of alerts, newest first, with text shortened to 120 characters, and `meta` |
 | `GET /api/v1/alerts/{alert_id}` | | One alert in full |
@@ -266,6 +271,7 @@ development Celery does the work without them.
 | A competitor is deleted | Its jobs and alerts go with it |
 | The same timer or delivery message arrives twice | One run, one email |
 | One schedule or competitor cannot be started | It is logged and tried again; the others start |
+| Alerts are switched off, the schedule stays active | Reports are made and emailed; no scans start |
 | The user's account is disabled | No new research or scans are started |
 
 ## Known gaps

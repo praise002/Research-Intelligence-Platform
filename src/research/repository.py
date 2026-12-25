@@ -136,6 +136,7 @@ class JobRepository(BaseRepository[Job]):
             .where(
                 col(User.is_active).is_(True),
                 Schedule.status == ScheduleStatus.active,
+                col(Schedule.alerts_enabled).is_(True),
                 has_report,
                 ~scanned,
             )
@@ -204,6 +205,27 @@ class JobCheckpointRepository:
             .join(Job, col(Job.id) == col(JobCheckpoint.job_id))
             .where(
                 Job.user_id == user_id,
+                col(JobCheckpoint.published).is_(False),
+                JobCheckpoint.sequence == 0,
+                col(JobCheckpoint.release_at).is_not(None),
+            )
+            .with_for_update(of=JobCheckpoint)
+        )
+        return list(result.all())
+
+    async def lock_waiting_scans(
+        self, user_id: int, session: AsyncSession
+    ) -> list[JobCheckpoint]:
+        """
+        The waiting jobs of `lock_waiting` that are alert scans, locked until the
+        transaction ends.
+        """
+        result = await session.exec(
+            select(JobCheckpoint)
+            .join(Job, col(Job.id) == col(JobCheckpoint.job_id))
+            .where(
+                Job.user_id == user_id,
+                Job.job_type == JobType.alert_scan,
                 col(JobCheckpoint.published).is_(False),
                 JobCheckpoint.sequence == 0,
                 col(JobCheckpoint.release_at).is_not(None),

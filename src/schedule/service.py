@@ -65,12 +65,21 @@ class ScheduleService:
             )
         if not active:
             await self._cancel_waiting(user_id, session)
+        elif not updated.alerts_enabled:
+            await self._cancel_waiting(user_id, session, scans_only=True)
         await session.commit()
         return updated
 
-    async def _cancel_waiting(self, user_id: int, session: AsyncSession) -> None:
+    async def _cancel_waiting(
+        self, user_id: int, session: AsyncSession, scans_only: bool = False
+    ) -> None:
         """Jobs already queued or running go on (D43)."""
-        for checkpoint in await self.checkpoint_repo.lock_waiting(user_id, session):
+        lock = (
+            self.checkpoint_repo.lock_waiting_scans
+            if scans_only
+            else self.checkpoint_repo.lock_waiting
+        )
+        for checkpoint in await lock(user_id, session):
             job = await self.job_repo.get_by_id(checkpoint.job_id, session)
             await self.job_repo.update(
                 job,

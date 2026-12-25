@@ -1,7 +1,7 @@
 from datetime import datetime, time
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import BigInteger
+from sqlalchemy import BigInteger, Boolean, true
 from sqlmodel import Column, DateTime, Field, Relationship, func
 
 from src.db.keys import Keyed
@@ -37,6 +37,11 @@ class Schedule(Keyed, table=True):
     timezone: str = Field(default="UTC")  # e.g. "Africa/Lagos", "Europe/London"
     # Off until the user turns it on: a run spends credits and sends email (D36).
     status: ScheduleStatus = Field(default=ScheduleStatus.paused)
+    # Daily change scans run only while this is on and the schedule is active (spec 018).
+    alerts_enabled: bool = Field(
+        default=True,
+        sa_column=Column(Boolean, nullable=False, server_default=true()),
+    )
     # When it is next due, in UTC; null while paused.
     next_run_at: datetime | None = Field(
         default=None,

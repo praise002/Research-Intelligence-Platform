@@ -31,6 +31,7 @@ async def test_get_schedule_never_set_returns_paused_default_without_saving(
         "scheduled_time": "08:00:00",
         "timezone": "UTC",
         "status": "paused",
+        "alerts_enabled": True,
         "created_at": None,
         "updated_at": None,
     }

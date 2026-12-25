@@ -148,6 +148,18 @@ async def test_profile_and_schedule_changes_name_only_the_fields(
     assert "Adaeze" not in str([row.model_dump() for row in rows])
 
 
+async def test_alerts_switch_is_recorded_by_field_name(
+    auth_client: AsyncClient, entries
+):
+    await auth_client.patch("/api/v1/schedule", json={"alerts_enabled": False})
+    await auth_client.patch(
+        "/api/v1/schedule", json={"alerts_enabled": False}
+    )  # no change
+
+    rows = [row for row in await entries() if row.action == "schedule.updated"]
+    assert [row.changed_fields for row in rows] == [["alerts_enabled"]]
+
+
 async def test_rating_is_recorded_without_its_comment(
     auth_client: AsyncClient, current_user, db_session, entries
 ):

@@ -20,6 +20,7 @@ requirements; `REFACTOR_TODO.md` holds item detail and decisions. Each slice car
 | 014 Real pages | approved 2026-12-20 |
 | 015 Your products | approved 2026-12-21 (revised the same day) |
 | 017 Report resend | approved 2026-12-22 |
+| 018 Alerts switch | approved 2026-12-25 |
 
 ## Feature stories
 
@@ -582,6 +583,24 @@ service layer; API reference; security; third-party services; edge cases; known 
   Check yourself: read the story.
   Commit: `docs: report resend`
 
+## Spec 018: Switching alerts off while keeping scheduled reports
+
+- [x] **018.1 Alerts switch**
+  Becomes usable: a user keeps scheduled reports and stops alert scans and emails.
+  Spec ref: R-ASW-1 to 9; AC-ASW-1 to 11
+  Build: `schedule.alerts_enabled` (default true, migration), `PATCH /schedule` field, scan query filter, cancelling waiting scans.
+  Verify (mechanical): `venv/bin/pytest tests -q`
+  Check yourself: switch alerts off with an active schedule, change a test page, confirm no scan starts and the next report still arrives.
+  Commit: `feat(schedule): switch alerts off while keeping scheduled reports`
+
+- [x] **018.2 Docs**
+  Becomes usable: the story and gaps match.
+  Spec ref: spec 018
+  Build: update `docs/features/05-schedules-alerts.md`, G-72 in `docs/KNOWN_GAPS.md`, D64 in `docs/REFACTOR_TODO.md`.
+  Verify (mechanical): every field and route named exists.
+  Check yourself: read the story.
+  Commit: `docs: alerts switch`
+
 ## Revisions
 
 - The `implement` and `verify` skills were rewritten for ARCIP on 2026-11-28 (part of R-42; the other clinic-project skills remain).
@@ -708,3 +727,4 @@ service layer; API reference; security; third-party services; edge cases; known 
 - Spec 017.2 (2026-12-22): `POST /api/v1/reports/{id}/resend` (202 with `id` and `delivery_status`; 409 `report_not_resendable`; 404 for another user's). `ReportService.request_resend` locks the report, checks it is `not_sent`, sets `email_pending`, zeroes the attempts, clears the lease, records `report.resent`, commits, then queues `report-delivery` with a dedup id of `resend-<uuid>-<seconds>`; a queue that is down is logged (`report.resend.queue_unavailable`) and the sweep queues it. Tests written first (8 of 9 failed on the missing route); the concurrency test uses the committing fixtures. R-RSD-8 and AC-RSD-8 reworded: the audit row names the user as every user row does, so "no address" could not hold. Running `tests/integration/reports` before `tests/integration/audit` fails an audit count test, because committing tests leave audit rows (the log is append-only); the normal order passes.
 - Spec 017.3 (2026-12-22): `RESEND_REQUESTS_PER_HOUR` (5, per user) counted in Redis under `rate_limit:resend:<user uuid>` for an hour by the `limit_resends` dependency in `src/reports/dependencies.py`; the sixth ask is 429 `rate_limit_exceeded` and changes nothing. Every ask counts, refused (409) ones too. Tests written first (both failed on the missing setting and key).
 - Spec 017.4 (2026-12-22): `docs/features/04-reports.md` gets the status, the resend, the new error codes and limit, and a changed story and gaps; G-10 and G-45 closed and G-160 to G-163 added in `docs/KNOWN_GAPS.md`. Spec 017 is built; `verify` and the commit are still to do.
+- Spec 018 (2026-12-25): `schedule.alerts_enabled` (default true, new migration `c8e0a2b4d6f9`) settable through `PATCH /schedule` and shown by `GET /schedule`; `list_due_for_scan` also needs it true; turning it off cancels the user's waiting `alert_scan` jobs only (`lock_waiting_scans`). Only the first test was seen failing before the code; the rest were written in the same sitting. AC-ASW-11 (another user untouched) has no test of its own: the query filters by `user_id`.

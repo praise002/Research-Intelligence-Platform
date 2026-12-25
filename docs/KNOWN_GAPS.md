@@ -138,7 +138,7 @@ Last updated: 2026-12-22
 | G-69 | A page with changing text, such as a date, counts as changed every day | A model call each time; repeats rely on the model and an exact-text check |
 | G-70 | Only the first 6,000 characters of a source and 15 changed sources are compared | A change further down is missed |
 | G-71 | Changes beyond 5 in one scan are dropped for good | Rarely a lost alert |
-| G-72 | Alerts can be switched off only by pausing the schedule (D40) | No reports without alerts |
+| G-72 | Closed 2026-12-25 (spec 018): `alerts_enabled` on the schedule switches scans off while reports go on. Alerts still need an active schedule | Fixed |
 | G-73 | Scans appear in `GET /research/jobs` as `alert_scan` | The job list grows by one a day per competitor |
 | G-74 | Each scan is a queue message, and each alert another, of QStash's free 1,000 a day | With G-57, the free plan holds far fewer competitors |
 
