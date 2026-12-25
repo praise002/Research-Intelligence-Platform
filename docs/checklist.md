@@ -612,7 +612,7 @@ service layer; API reference; security; third-party services; edge cases; known 
   Check yourself: request deletion, sign in again, see `restored: true` in the answer.
   Commit: `feat(auth): say when signing in restored an account`
 
-- [ ] **019.2 Docs**
+- [x] **019.2 Docs**
   Becomes usable: the story matches.
   Spec ref: spec 019
   Build: update the accounts and data-rights story in `docs/features/`, add a decision to `docs/REFACTOR_TODO.md`.

@@ -172,7 +172,8 @@ working state of unfinished jobs.
 
 After `ACCOUNT_DELETION_GRACE_DAYS` (30) the daily cleanup erases the account, everything it owns, and
 its keys in Redis. Until then, **signing in restores it**; the schedule stays paused, and
-cancelled jobs and dropped emails do not come back.
+cancelled jobs and dropped emails do not come back. The sign-in answer carries `restored: true`
+(spec 019), so a client can tell the person; nothing is emailed.
 
 ## Data model
 

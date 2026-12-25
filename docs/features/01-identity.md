@@ -1,9 +1,10 @@
 # Identity: sign-in, tokens and profile
 
-**Last updated:** 2026-12-19
+**Last updated:** 2026-12-25
 **Specs:** [001 Stabilise](../specs/001-stabilise.md) ·
 [002 Conventions](../specs/002-conventions.md) ·
-[008 Password and admin sign-in](../specs/008-password-and-admin-auth.md)
+[008 Password and admin sign-in](../specs/008-password-and-admin-auth.md) ·
+[019 Restored flag](../specs/019-restored-flag.md)
 
 This document explains how people sign in to ARCIP, stay signed in, sign out and edit their profile.
 The specs are the contract; this is the explanation.
@@ -195,14 +196,14 @@ Paths start with `/api/v1`. Interactive documentation is at `/api/v1/docs`.
 | `GET /api/v1/auth/google` | nothing; open it in a browser | Redirects to Google |
 | `GET /api/v1/auth/google/callback` | called by Google | Finds or creates the user and redirects with a code. Not listed in the interactive documentation |
 | `POST /api/v1/auth/register` | `first_name`, `last_name`, `email`, `password` | 201; emails a code |
-| `POST /api/v1/auth/verify-email` | `email`, `otp`, `password` | Returns `access` and `refresh` |
+| `POST /api/v1/auth/verify-email` | `email`, `otp`, `password` | Returns `access`, `refresh` and `restored` |
 | `POST /api/v1/auth/resend-otp` | `email` | Sends another code |
-| `POST /api/v1/auth/login` | `email`, `password` | Returns `access` and `refresh` |
+| `POST /api/v1/auth/login` | `email`, `password` | Returns `access`, `refresh` and `restored` |
 | `POST /api/v1/auth/forgot-password` | `email` | Emails a reset code |
 | `POST /api/v1/auth/verify-reset-otp` | `email`, `otp` | Returns `reset_token` |
 | `POST /api/v1/auth/reset-password` | `reset_token`, `new_password`, `confirm_new_password` | Sets the password |
 | `POST /api/v1/auth/change-password` | access token; `current_password`, `new_password`, `confirm_new_password` | Returns a new pair |
-| `POST /api/v1/auth/token/exchange` | `{"code": "..."}` | Returns `access` and `refresh` |
+| `POST /api/v1/auth/token/exchange` | `{"code": "..."}` | Returns `access`, `refresh` and `restored` |
 | `POST /api/v1/auth/token/refresh` | refresh token | Returns a new pair |
 | `POST /api/v1/auth/logout` | refresh token | Signs out this device |
 | `POST /api/v1/auth/logout/all` | access token | Signs out everywhere |
@@ -270,7 +271,7 @@ Failures have this one, and validation failures add an `errors` object naming ea
 | The code is collected twice, or after 60 seconds | `invalid_login_code` |
 | A refresh token is used twice | The second use gets `invalid_token` |
 | A disabled user signs in or refreshes | `forbidden` |
-| Signing in with a password while waiting to be erased | The account is restored |
+| Signing in (password, Google or first verification) while waiting to be erased | The account is restored and `restored` is `true` in the sign-in answer, so an app can say so. It is `false` for every other sign-in, for an account an admin disabled and after the 30 days. Google keeps the flag with the tokens under the one-time code, so it is not in the redirect. `token/refresh` and `change-password` do not return it |
 | A user with an empty last name edits it back to empty | Refused: a name cannot be blank |
 
 ## Known gaps
