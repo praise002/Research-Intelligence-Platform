@@ -7,7 +7,7 @@ from sqlmodel import Column, DateTime, Field, Relationship, func
 from src.auth.models import User
 from src.competitors.models import Competitor
 from src.db.keys import Keyed, public_id_of
-from src.reports.enums import ReportStatus
+from src.reports.enums import DeliveryStatus, ReportStatus
 from src.research.models import Job
 
 # One rating per report; the database decides when two requests arrive together.
@@ -93,6 +93,14 @@ class Report(Keyed, table=True):
         default=None,
         sa_type=DateTime(timezone=True),  # type: ignore[call-overload]
     )
+
+    @property
+    def delivery_status(self) -> DeliveryStatus:
+        if self.delivered_at is not None:
+            return DeliveryStatus.sent
+        if self.email_pending:
+            return DeliveryStatus.pending
+        return DeliveryStatus.not_sent
 
 
 class Feedback(Keyed, table=True):

@@ -3,7 +3,7 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from src.competitors.schemas import CompetitorSummary
-from src.reports.enums import ReportStatus
+from src.reports.enums import DeliveryStatus, ReportStatus
 from src.schemas import PageParams, PublicId
 
 
@@ -56,6 +56,15 @@ class FeedbackRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class ResendRead(BaseModel):
+    """POST /reports/{id}/resend"""
+
+    id: PublicId
+    delivery_status: DeliveryStatus
+
+    model_config = ConfigDict(from_attributes=True)
+
+
 class ReportSummary(BaseModel):
     """GET /reports (list) — no markdown content."""
 
@@ -64,6 +73,7 @@ class ReportSummary(BaseModel):
     sources_count: int
     created_at: datetime
     delivered_at: datetime | None
+    delivery_status: DeliveryStatus
     competitor: CompetitorSummary
 
     model_config = ConfigDict(from_attributes=True)
@@ -78,6 +88,7 @@ class ReportRead(BaseModel):
     content: str
     created_at: datetime
     delivered_at: datetime | None
+    delivery_status: DeliveryStatus
     competitor: CompetitorSummary
     feedback: FeedbackRead | None
 

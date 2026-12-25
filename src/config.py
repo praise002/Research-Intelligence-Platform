@@ -163,6 +163,9 @@ class Settings(BaseSettings):
     )  # a search this old is taken to be lost, so it may be asked again
     DISCOVERY_REQUESTS_PER_MINUTE: int = Field(default=5, ge=1)  # per address
 
+    # ── Reports
+    RESEND_REQUESTS_PER_HOUR: int = Field(default=5, ge=1)  # per user
+
     # ── Research agent
     MAX_RESEARCH_LOOPS: int = 3
     MAX_EVAL_RETRIES: int = 2

@@ -19,6 +19,7 @@ requirements; `REFACTOR_TODO.md` holds item detail and decisions. Each slice car
 | 013 Rediscovery | approved 2026-12-20 |
 | 014 Real pages | approved 2026-12-20 |
 | 015 Your products | approved 2026-12-21 (revised the same day) |
+| 017 Report resend | approved 2026-12-22 |
 
 ## Feature stories
 
@@ -547,6 +548,40 @@ service layer; API reference; security; third-party services; edge cases; known 
   Check yourself: read the dropped sources' addresses in the replay.
   Commit: `docs: record the same-name check result`
 
+## Spec 017: Telling the user a report was not emailed, and sending it again
+
+- [x] **017.1 Delivery status**
+  Becomes usable: a report says whether its email is sent, on its way or not sent.
+  Spec ref: R-RSD-1, 11; AC-RSD-1, 2, 11
+  Build: `delivery_status` on `ReportSummary` and `ReportRead`, derived from `delivered_at` and `email_pending`.
+  Verify (mechanical): `venv/bin/pytest tests/integration/reports -q`
+  Check yourself: read a report that was given up on.
+  Commit: `feat(reports): show whether a report was emailed`
+
+- [x] **017.2 Resend route**
+  Becomes usable: a report that was not sent can be sent again.
+  Spec ref: R-RSD-2 to 8, 10; AC-RSD-3 to 8, 10
+  Build: `POST /reports/{id}/resend`, locked state change, queue message, 409 `report_not_resendable`, audit action `report.resent`.
+  Verify (mechanical): `venv/bin/pytest tests/integration/reports -q`
+  Check yourself: resend a given-up report with the dev worker running.
+  Commit: `feat(reports): resend a report that was not emailed`
+
+- [x] **017.3 Resend limit**
+  Becomes usable: resends cannot be repeated without end.
+  Spec ref: R-RSD-9; AC-RSD-9
+  Build: `RESEND_REQUESTS_PER_HOUR` per user, 429.
+  Verify (mechanical): `venv/bin/pytest tests -q`
+  Check yourself: resend six times.
+  Commit: `feat(reports): limit resends`
+
+- [x] **017.4 Docs**
+  Becomes usable: the story and gaps match.
+  Spec ref: spec 017
+  Build: update `docs/features/04-reports.md`, G-10 and G-45 in `docs/KNOWN_GAPS.md`.
+  Verify (mechanical): every route and setting named exists.
+  Check yourself: read the story.
+  Commit: `docs: report resend`
+
 ## Revisions
 
 - The `implement` and `verify` skills were rewritten for ARCIP on 2026-11-28 (part of R-42; the other clinic-project skills remain).
@@ -669,3 +704,7 @@ service layer; API reference; security; third-party services; edge cases; known 
 - Spec 016 (2026-12-22) drafted, awaiting approval: the relevance check gets a 600-character reference cut from the competitor's own first saved page, so a page about another company with the same name is dropped (G-115). No new call, model or route.
 - Spec 016.1 (2026-12-22): the relevance prompt gets a `<reference>`: the first 600 characters (`RELEVANCE_REFERENCE_CHARS`) of the competitor's first-ranked saved page among the sources read, found by `reference_for` in the new `src/agent/pipes.py` (also in later rounds, from the validated sources). With it the prompt adds a rule to drop a same-named company or product that is not the one described and to keep a source it cannot settle; without one the prompt is unchanged. No new call, model or route. The test of saved pages not being judged now looks at the sources section only. Tests written first (3 prompt tests and the graph test failed for the right reason); G-115 stays open until 016.2.
 - Spec 016.2 (2026-12-22): replay on the saved 23 and 14 source batches gave the same kept sources with and without the reference (no wrong-company page in them to drop); on an invented set (2 plausible same-name tools, 1 photo app, 3 real Giga pages) the reference dropped the plausible ones in 5 of 6 draws and never a real page. One real report on Giga: 9 competitor sources, none obviously about another company (not opened), the product only in Opportunities and Threats. Files are in `rough/reports-2026-12-21-giga-for-supportiq/` (`run5-with-reference.md`, `replay-reference.json`). G-115 stays open.
+- Spec 017.1 (2026-12-22): every report in a list or on its own carries `delivery_status` (`sent`, `pending`, `not_sent`), worked out by a property on `Report` from `delivered_at` and `email_pending`; no migration. Tests written first (4 failed on the missing field). Specs 017.2 to 017.4 remain. Note for 017.3: the existing `rate_limit` helper counts per minute and address, so the per-hour, per-user limit in R-RSD-9 needs a small new counter.
+- Spec 017.2 (2026-12-22): `POST /api/v1/reports/{id}/resend` (202 with `id` and `delivery_status`; 409 `report_not_resendable`; 404 for another user's). `ReportService.request_resend` locks the report, checks it is `not_sent`, sets `email_pending`, zeroes the attempts, clears the lease, records `report.resent`, commits, then queues `report-delivery` with a dedup id of `resend-<uuid>-<seconds>`; a queue that is down is logged (`report.resend.queue_unavailable`) and the sweep queues it. Tests written first (8 of 9 failed on the missing route); the concurrency test uses the committing fixtures. R-RSD-8 and AC-RSD-8 reworded: the audit row names the user as every user row does, so "no address" could not hold. Running `tests/integration/reports` before `tests/integration/audit` fails an audit count test, because committing tests leave audit rows (the log is append-only); the normal order passes.
+- Spec 017.3 (2026-12-22): `RESEND_REQUESTS_PER_HOUR` (5, per user) counted in Redis under `rate_limit:resend:<user uuid>` for an hour by the `limit_resends` dependency in `src/reports/dependencies.py`; the sixth ask is 429 `rate_limit_exceeded` and changes nothing. Every ask counts, refused (409) ones too. Tests written first (both failed on the missing setting and key).
+- Spec 017.4 (2026-12-22): `docs/features/04-reports.md` gets the status, the resend, the new error codes and limit, and a changed story and gaps; G-10 and G-45 closed and G-160 to G-163 added in `docs/KNOWN_GAPS.md`. Spec 017 is built; `verify` and the commit are still to do.

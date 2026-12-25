@@ -21,6 +21,7 @@ class UserAction(StrEnum):
     research_requested = "research.requested"
     schedule_updated = "schedule.updated"
     report_rated = "report.rated"
+    report_resent = "report.resent"
     exported = "privacy.exported"
     deletion_requested = "privacy.deletion_requested"
     account_restored = "privacy.account_restored"

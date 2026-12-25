@@ -27,6 +27,7 @@ async def test_list_reports_newest_first_without_content(
         "sources_count",
         "created_at",
         "delivered_at",
+        "delivery_status",
         "competitor",
     }
     assert body["data"][0]["sources_count"] == 3

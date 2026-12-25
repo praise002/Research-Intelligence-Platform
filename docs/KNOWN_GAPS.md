@@ -3,7 +3,7 @@
 Things that are untested, unfinished, risky or decided without being asked. Add to this file as work
 goes on; mark an entry closed with the date rather than deleting it.
 
-Last updated: 2026-12-21
+Last updated: 2026-12-22
 
 ## Waiting for you
 
@@ -28,7 +28,7 @@ Last updated: 2026-12-21
 | # | Gap | Effect |
 |---|---|---|
 | G-09 | Closed 2026-11-29 for development: a sweep queues lost report emails (D33). Production still needs G-42 | Fixed |
-| G-10 | After the last failed attempt the only record is the log line `report.delivery.failed`; there is no resend route | The user is not told, and sees only an empty `delivered_at` |
+| G-10 | Closed 2026-12-22 (spec 017): a report shows `delivery_status` (`sent`, `pending`, `not_sent`) and `POST /reports/{id}/resend` sends a `not_sent` one again. The user is still not told by email or push: they see it only when they read their reports (G-160) | Fixed |
 | G-11 | A send that succeeds but is not recorded is retried | A duplicate email with local SMTP; Resend should drop it by idempotency key |
 | G-12 | Resend and QStash are tested only against stand-ins | Behaviour in production is unconfirmed |
 | G-13 | The email has not been looked at in a real mail client | Layout of tables and long links is unconfirmed |
@@ -86,7 +86,7 @@ Last updated: 2026-12-21
 | G-42 | No QStash schedule calls `POST /api/v1/jobs/report-sweep` yet; create it when hosting (007.7), every 15 minutes with body `{}` | In production, lost report emails are not recovered |
 | G-43 | Intervals of 15 minutes (chosen without asking) | A recovered email can be about 30 minutes late |
 | G-44 | The sweep runs inside the one development worker (`--beat`); a second worker must not use it | Duplicate sweeps, which are harmless but wasteful |
-| G-45 | A mail outage still uses up the 3 attempts, after which the sweep leaves the report alone | No resend (G-10) |
+| G-45 | Closed 2026-12-22 (spec 017): after a mail outage the user can resend by hand; the sweep still leaves a given-up report alone | Fixed |
 | G-46 | Seen once in a smoke run: a failed address lookup answers "Please provide the address of a public website" | A passing network fault looks like a bad address |
 
 ## Found by the second verify run (not fixed)
@@ -317,3 +317,12 @@ Detail and proposed fixes are in [the feature plans](plans/README.md).
 - Product limits: the `Known gaps` section of each [feature story](features/).
 - Slices still open (001.8, 002.6) and history: [checklist](checklist.md), under `Revisions`.
 - Earlier open items: [refactor list](REFACTOR_TODO.md).
+
+## Report resend (spec 017)
+
+| # | Gap | Effect |
+|---|---|---|
+| G-160 | Nothing tells the user a report was not emailed; `delivery_status` shows it only when they read their reports | A user who never reads the report never learns of it. A frontend badge or a digest would close it |
+| G-161 | Alert emails cannot be resent and show no status | A given-up alert is only in the log |
+| G-162 | Every resend ask counts towards `RESEND_REQUESTS_PER_HOUR` (5), including refused ones | A user clicking a pending report's resend repeatedly can reach 429 |
+| G-163 | The resend was tested only with a stand-in mail server and queue; no real resend has been sent | Behaviour with Resend and QStash is unconfirmed (as G-12) |

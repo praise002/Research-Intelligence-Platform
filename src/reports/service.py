@@ -1,14 +1,19 @@
 """Business logic for reading and rating reports. The research job writes them."""
 
 import uuid
+from datetime import UTC, datetime
 
 from sqlalchemy.exc import IntegrityError
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from src.audit.enums import UserAction
 from src.audit.recorder import record_user_action
-from src.exceptions import NotFound
-from src.reports.exceptions import FeedbackAlreadyExists
+from src.custom_logging import get_logger
+from src.exceptions import NotFound, ServiceError
+from src.jobs.enums import JobTask
+from src.jobs.queue import JobQueue
+from src.reports.enums import DeliveryStatus
+from src.reports.exceptions import FeedbackAlreadyExists, ReportNotResendable
 from src.reports.models import (
     FEEDBACK_REPORT_CONSTRAINT,
     FEEDBACK_REPORT_FOREIGN_KEY,
@@ -16,6 +21,8 @@ from src.reports.models import (
     Report,
 )
 from src.reports.repository import FeedbackRepository, ReportRepository
+
+log = get_logger(__name__)
 
 
 class ReportService:
@@ -84,3 +91,42 @@ class ReportService:
         )
         await session.commit()
         return feedback
+
+    async def request_resend(
+        self, report: Report, queue: JobQueue, session: AsyncSession
+    ) -> Report:
+        """
+        Sends a report again that was given up on (R-RSD-2). The row is locked
+        while its state is read, so two requests together queue one message.
+        """
+        locked = await self.report_repo.lock(report.uuid, session)
+        if locked is None:  # deleted meanwhile
+            raise NotFound("Report not found")
+        if locked.delivery_status != DeliveryStatus.not_sent:
+            await session.rollback()
+            raise ReportNotResendable()
+        await self.report_repo.update(
+            locked,
+            {
+                "email_pending": True,
+                "delivery_attempts": 0,
+                "delivery_lease_until": None,
+            },
+            session,
+        )
+        await record_user_action(
+            session, locked.user_id, UserAction.report_resent, locked
+        )
+        report_id = locked.uuid
+        await session.commit()
+        try:
+            await queue.publish(
+                JobTask.report_delivery,
+                {"report_id": str(report_id)},
+                # Never the same twice, so the queue does not drop a later resend.
+                dedup_id=f"resend-{report_id}-{int(datetime.now(UTC).timestamp())}",
+            )
+        except ServiceError:
+            # Still pending: the sweep queues it.
+            log.warning("report.resend.queue_unavailable", report_id=str(report_id))
+        return locked
