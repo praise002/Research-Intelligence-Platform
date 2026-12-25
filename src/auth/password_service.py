@@ -116,7 +116,7 @@ class PasswordService:
 
     async def verify_email(
         self, data: VerifyEmailRequest, session: AsyncSession, redis: RedisService
-    ) -> tuple[User, dict[str, str]]:
+    ) -> tuple[User, dict[str, str | bool]]:
         """
         The password must be the stored one: otherwise someone who registered
         this address first could have its owner activate their password.
@@ -135,26 +135,26 @@ class PasswordService:
         await record_user_action(session, user.id, UserAction.registered, user)
         await session.commit()
         # An admin may have asked for deletion before the address was verified.
-        if user.deletion_requested_at:
-            user = await self.auth.cancel_deletion(user.id, session)
+        user, restored = await self.auth.restore_if_pending(user, session)
         if not user.is_active:
             raise UserNotActive()
-        return user, await self.auth.sign_in(user, session, redis)
+        tokens = await self.auth.sign_in(user, session, redis)
+        return user, {**tokens, "restored": restored}
 
     async def login(
         self, email: str, password: str, session: AsyncSession, redis: RedisService
-    ) -> dict[str, str]:
+    ) -> dict[str, str | bool]:
         user = await self.repo.get_by_email(email, session)
         stored = user.password_hash if user else None
         if not await passwords.matches(password, stored) or user is None:
             raise InvalidCredentials()
         if not user.is_email_verified:
             raise AccountNotVerified()
-        if user.deletion_requested_at:
-            user = await self.auth.cancel_deletion(user.id, session)
+        user, restored = await self.auth.restore_if_pending(user, session)
         if not user.is_active:
             raise UserNotActive()
-        return await self.auth.sign_in(user, session, redis)
+        tokens = await self.auth.sign_in(user, session, redis)
+        return {**tokens, "restored": restored}
 
     async def verify_reset_code(
         self, email: str, code: int, session: AsyncSession, redis: RedisService

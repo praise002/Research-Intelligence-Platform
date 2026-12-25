@@ -35,6 +35,7 @@ from src.auth.schemas import (
     RegisterRequest,
     ResetPasswordRequest,
     ResetTokenData,
+    SignInData,
     TokenPairData,
     VerifyEmailRequest,
 )
@@ -113,7 +114,7 @@ async def register(
 
 @router.post(
     "/verify-email",
-    response_model=ApiResponse[TokenPairData],
+    response_model=ApiResponse[SignInData],
     summary="Verify an email address",
     description=(
         "Exchange the emailed code for tokens. Send the password chosen at "
@@ -128,7 +129,7 @@ async def verify_email(
     session: Session,
     service: Passwords,
     redis: Redis,
-) -> ApiResponse[TokenPairData]:
+) -> ApiResponse[SignInData]:
     user, tokens = await service.verify_email(body, session, redis)
     send_email_by_type(background_tasks, "welcome", user.email, user.first_name)
     return ApiResponse(message="Email verified", data=tokens)
@@ -159,7 +160,7 @@ async def resend_otp(
 
 @router.post(
     "/login",
-    response_model=ApiResponse[TokenPairData],
+    response_model=ApiResponse[SignInData],
     summary="Sign in with a password",
     description="Exchange an email and password for tokens.",
     responses=_errors(
@@ -170,7 +171,7 @@ async def resend_otp(
 )
 async def login(
     body: LoginRequest, session: Session, service: Passwords, redis: Redis
-) -> ApiResponse[TokenPairData]:
+) -> ApiResponse[SignInData]:
     tokens = await service.login(body.email, body.password, session, redis)
     return ApiResponse(message="Signed in successfully", data=tokens)
 
@@ -274,7 +275,7 @@ async def refresh_token(
 
 @router.post(
     "/token/exchange",
-    response_model=ApiResponse[TokenPairData],
+    response_model=ApiResponse[SignInData],
     summary="Collect tokens after sign-in",
     description="Trade the one-time code from the sign-in redirect for tokens.",
     responses=docs.EXCHANGE_RESPONSES,
@@ -282,7 +283,7 @@ async def refresh_token(
 )
 async def exchange_login_code(
     body: LoginCodeRequest, service: Service, redis: Redis
-) -> ApiResponse[TokenPairData]:
+) -> ApiResponse[SignInData]:
     tokens = await service.exchange_login_code(body.code, redis)
     return ApiResponse(message="Signed in successfully", data=tokens)
 

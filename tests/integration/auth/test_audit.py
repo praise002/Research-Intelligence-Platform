@@ -104,7 +104,8 @@ async def test_password_account_journey_is_recorded(
     assert entries[-1].changed_fields == ["password_hash"]
 
     stored = " ".join(str(row.model_dump()) for row in entries)
-    for secret in (PASSWORD, NEW_PASSWORD, str(code), reset_token, *tokens.values()):
+    secrets = [v for v in tokens.values() if isinstance(v, str)]  # not `restored`
+    for secret in (PASSWORD, NEW_PASSWORD, str(code), reset_token, *secrets):
         assert secret not in stored
     assert "$2b$" not in stored and "$argon" not in stored
 

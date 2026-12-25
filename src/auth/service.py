@@ -140,13 +140,12 @@ class AuthService:
             user, is_new = await self._register_google_user(profile, email, session)
         if user.google_id != profile["sub"]:
             user = await self._claim_unverified(user, profile["sub"], session)
-        if user.deletion_requested_at:
-            user = await self.cancel_deletion(user.id, session)
+        user, restored = await self.restore_if_pending(user, session)
         if not user.is_active:
             raise UserNotActive()
 
         tokens = await self.create_token_pair(user, redis)
-        code = await redis.create_login_code(tokens)
+        code = await redis.create_login_code({**tokens, "restored": restored})
         await self.record_login(user, session)
         return GoogleSignInResult(user=user, code=code, is_new=is_new)
 
@@ -173,6 +172,15 @@ class AuthService:
         await record_user_action(session, user.id, UserAction.registered, user)
         await session.commit()
         return user
+
+    async def restore_if_pending(
+        self, user: User, session: AsyncSession
+    ) -> tuple[User, bool]:
+        """Signing in ends a pending deletion; True only if this call did."""
+        if not user.deletion_requested_at:
+            return user, False
+        user = await self.cancel_deletion(user.id, session)
+        return user, user.deletion_requested_at is None
 
     async def cancel_deletion(self, user_id: int, session: AsyncSession) -> User:
         """Signing in within the grace period restores the account (R-OPS-7)."""
@@ -231,7 +239,7 @@ class AuthService:
 
     async def exchange_login_code(
         self, code: str, redis: RedisService
-    ) -> dict[str, str]:
+    ) -> dict[str, str | bool]:
         tokens = await redis.pop_login_code(code)
         if tokens is None:
             raise InvalidLoginCode()

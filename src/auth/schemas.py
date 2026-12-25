@@ -40,6 +40,12 @@ class TokenPairData(BaseModel):
     refresh: str
 
 
+class SignInData(TokenPairData):
+    """What a sign-in returns; `restored` is true when it ended a pending deletion."""
+
+    restored: bool = False
+
+
 class LoginCodeRequest(BaseModel):
     code: str = Field(min_length=1, max_length=200)
 

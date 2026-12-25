@@ -183,7 +183,7 @@ class RedisService:
         """Read and delete in one step, so a token works once."""
         return await self.client.getdel(self._reset_key(token))
 
-    async def create_login_code(self, tokens: dict[str, str]) -> str:
+    async def create_login_code(self, tokens: dict[str, str | bool]) -> str:
         """Hold tokens briefly under a random code, so they never appear in a URL."""
         code = secrets.token_urlsafe(32)
         await self.client.set(
@@ -191,7 +191,7 @@ class RedisService:
         )
         return code
 
-    async def pop_login_code(self, code: str) -> dict[str, str] | None:
+    async def pop_login_code(self, code: str) -> dict[str, str | bool] | None:
         """Read and delete in one step, so a code works once."""
         raw = await self.client.getdel(f"login_code:{code}")
         return json.loads(raw) if raw else None

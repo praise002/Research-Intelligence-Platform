@@ -21,6 +21,7 @@ requirements; `REFACTOR_TODO.md` holds item detail and decisions. Each slice car
 | 015 Your products | approved 2026-12-21 (revised the same day) |
 | 017 Report resend | approved 2026-12-22 |
 | 018 Alerts switch | approved 2026-12-25 |
+| 019 Restored flag | approved 2026-12-25 |
 
 ## Feature stories
 
@@ -600,6 +601,24 @@ service layer; API reference; security; third-party services; edge cases; known 
   Verify (mechanical): every field and route named exists.
   Check yourself: read the story.
   Commit: `docs: alerts switch`
+
+## Spec 019: Telling the app an account was restored
+
+- [x] **019.1 Restored flag**
+  Becomes usable: a client can tell a person their account was restored.
+  Spec ref: R-RST-1 to 6; AC-RST-1 to 9
+  Build: `SignInData` schema, `restored` from `cancel_deletion` through login, verify-email and Google (kept in the login code), router response models.
+  Verify (mechanical): `venv/bin/pytest tests -q`
+  Check yourself: request deletion, sign in again, see `restored: true` in the answer.
+  Commit: `feat(auth): say when signing in restored an account`
+
+- [ ] **019.2 Docs**
+  Becomes usable: the story matches.
+  Spec ref: spec 019
+  Build: update the accounts and data-rights story in `docs/features/`, add a decision to `docs/REFACTOR_TODO.md`.
+  Verify (mechanical): every field and route named exists.
+  Check yourself: read the story.
+  Commit: `docs: restored flag`
 
 ## Revisions
 
