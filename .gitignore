@@ -169,3 +169,4 @@ main.ipynb
 rough/
 # Captured from other people's websites (007.3)
 evals/golden_dataset/snapshots/*.json
+.vercel

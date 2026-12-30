@@ -1,10 +1,13 @@
-venv/
-tests/
-rough/
-evals/
-docs/
-.agents/
-.claude/
-.github/
-main.ipynb
+# A leading slash keeps a rule to the top folder: `evals/` alone also dropped src/evals.
+/venv/
+/tests/
+/rough/
+/evals/
+/docs/
+/.agents/
+/.claude/
+/.github/
+/main.ipynb
 .env*
+# Holds only lint settings. With it, Vercel installs nothing from requirements.txt.
+/pyproject.toml

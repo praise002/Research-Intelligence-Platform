@@ -17,6 +17,12 @@ watchfiles==1.2.0          # uvicorn --reload file watcher
 # ── Evaluation & Testing ──────────────────────────────────────────────────────
 ragas==0.4.3               # RAG pipeline evaluation
 promptfoo==0.1.4           # prompt regression testing
+# Used only through ragas; too large for Vercel's function limit
+pandas==3.0.3
+scipy==1.17.1
+scikit-network==0.33.5
+datasets==5.0.0
+pyarrow==24.0.0
 
 # ── CLI / Dev UX ──────────────────────────────────────────────────────────────
 rich==14.3.4

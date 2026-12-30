@@ -23,6 +23,7 @@ WORKDIR /code
 
 # Install dev dependencies
 # This layer is cached — only re-runs if dev.txt changes
+COPY requirements.txt /tmp/requirements.txt
 COPY requirements/ /tmp/requirements/
 RUN pip install --no-cache-dir -r /tmp/requirements/dev.txt
 

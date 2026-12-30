@@ -83,7 +83,7 @@ Last updated: 2026-12-22
 
 | # | Gap or choice | Effect |
 |---|---|---|
-| G-42 | No QStash schedule calls `POST /api/v1/jobs/report-sweep` yet; create it when hosting (007.7), every 15 minutes with body `{}` | In production, lost report emails are not recovered |
+| G-42 | Closed 2026-12-30: the production QStash schedule for `/jobs/report-sweep` exists (`arcip-report-sweep`, every 15 minutes) | Fixed |
 | G-43 | Intervals of 15 minutes (chosen without asking) | A recovered email can be about 30 minutes late |
 | G-44 | The sweep runs inside the one development worker (`--beat`); a second worker must not use it | Duplicate sweeps, which are harmless but wasteful |
 | G-45 | Closed 2026-12-22 (spec 017): after a mail outage the user can resend by hand; the sweep still leaves a given-up report alone | Fixed |
@@ -117,7 +117,7 @@ Last updated: 2026-12-22
 |---|---|---|
 | G-54 | No real scheduled run has been made. Check: activate a schedule a few minutes ahead with your own address. It spends API credits and sends email | `Check yourself` for 006.2 is open |
 | G-55 | The development worker now starts active schedules every 5 minutes by itself | An active schedule in the dev database spends credits and sends email while the worker runs |
-| G-56 | The production QStash schedule for `/jobs/schedule-dispatch` (every 5 minutes) is not created; it must match `SCHEDULE_GROUP_INTERVAL_MINUTES` | Nothing scheduled runs when hosted until then (007.7) |
+| G-56 | Closed 2026-12-30: the production schedule `arcip-schedule-dispatch` exists (every 5 minutes) | Fixed |
 | G-57 | That schedule is 288 messages a day and the sweep 96, of QStash's free 1,000; a job takes 5 to 13 | Roughly 47 to 120 jobs a day on the free plan |
 | G-58 | A run starts up to 5 minutes after its time, and later groups later still | Not exact to the minute |
 | G-59 | Scheduled jobs have no per-user limit of their own; the competitor cap bounds them (spec 011) | A daily schedule researches every competitor |
@@ -251,7 +251,7 @@ Detail and proposed fixes are in [the feature plans](plans/README.md).
 
 | # | Gap or choice | Effect |
 |---|---|---|
-| G-119 | Production needs a daily QStash schedule for `/jobs/retention` (with G-42) | Nothing expires or is erased without it |
+| G-119 | Closed 2026-12-30: the production schedule `arcip-retention` exists (daily, 03:00 UTC) | Fixed |
 | G-120 | Erasure covers the database and Redis. LangSmith traces, Sentry events, mail provider records, server logs and database backups keep data on their own terms | A privacy notice must say so; set LangSmith retention |
 | G-121 | Files in `evals/` and LangSmith datasets are not touched by erasure | They hold public web text, not account data |
 | G-122 | The export leaves out internal scores (R-REP-6), costs and working state | Not literally every stored field about a user |
@@ -327,3 +327,4 @@ Detail and proposed fixes are in [the feature plans](plans/README.md).
 | G-162 | Every resend ask counts towards `RESEND_REQUESTS_PER_HOUR` (5), including refused ones | A user clicking a pending report's resend repeatedly can reach 429 |
 | G-163 | The resend was tested only with a stand-in mail server and queue; no real resend has been sent | Behaviour with Resend and QStash is unconfirmed (as G-12) |
 | G-164 | Production sends over SMTP; Resend is commented out until there is a verified domain (2026-12-30). SMTP has no idempotency key, and real SMTP from Vercel is untried | A retried job can send an email twice; a mailbox's daily send limit applies |
+| G-165 | On Vercel the dependencies are installed when a function starts cold (seen in the logs at the first deploy, 2026-12-30) | The first request after a quiet period is slow |
