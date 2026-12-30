@@ -28,6 +28,7 @@ REPORTS = "/api/v1/reports"
 SCHEDULE = "/api/v1/schedule"
 ALERTS = "/api/v1/alerts"
 PROFILE = "/api/v1/profile"
+PRODUCTS = "/api/v1/products"
 ADMIN_LOGS = "/api/v1/admin/logs"
 ADMIN_REVIEW = "/api/v1/admin/reports/review"
 UNWANTED = {"careers", "jobs", "contact", "login", "legal", "privacy", "terms"}
@@ -175,6 +176,20 @@ def main() -> int:
             422,
         )
 
+        # A competitor belongs to a product. The user's own is used if there is
+        # one, since a free plan allows only one.
+        products = client.get(PRODUCTS)
+        check("list products", products, 200)
+        existing = products.json().get("data") or []
+        if existing:
+            body["product_id"] = existing[0]["id"]
+        else:
+            product = client.post(PRODUCTS, json={"name": name})
+            check("add product", product, 201)
+            if product.status_code != 201:
+                return 1
+            body["product_id"] = product.json()["data"]["id"]
+
         created = client.post(COMPETITORS, json=body)
         check("add competitor", created, 201)
         if created.status_code != 201:
@@ -241,6 +256,9 @@ def main() -> int:
         )
         check("delete competitor", client.delete(url), 204)
         check("deleted competitor is gone", client.get(url), 404)
+        if not existing:
+            removed = client.delete(f"{PRODUCTS}/{body['product_id']}")
+            check("delete product", removed, 204)
 
     print(f"\n{failures} failure(s)")
     return 1 if failures else 0

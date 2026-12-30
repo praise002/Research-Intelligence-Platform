@@ -11,7 +11,7 @@
 ## Findings
 | # | Severity | Location | Finding | Why it matters | Remediation |
 |---|---|---|---|---|---|
-| 1 | major | `scripts/smoke.py` | Adds a competitor without `product_id` and gets 422. Not caused by this change | The deploy check (007.7) cannot pass | Create or pick a product first and send its ID |
+| 1 | major | `scripts/smoke.py` | Adds a competitor without `product_id` and gets 422. Not caused by this change | The deploy check (007.7) cannot pass | Fixed after this run; the smoke test then passed with 0 failures |
 | 2 | minor | `docs/features/01-identity.md`, `docs/features/04-reports.md`, `docs/FEATURE_PLAN.md` | Still say Resend sends production email | Misleads whoever sets the variables | Updated after this run |
 | 3 | minor | `src/mail.py` `_send` | `idempotency_key` is accepted and unused while Resend is off | A retried job can send twice (G-164) | Accepted for now |
 
