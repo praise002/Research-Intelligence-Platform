@@ -13,6 +13,10 @@ from src.custom_logging import get_logger
 
 log = get_logger(__name__)
 
+# Every method a route uses, because the browser frontend calls the API cross-origin and a
+# preflight for any other method is refused. tests/unit/test_cors.py checks this against the routes.
+CORS_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"]
+
 SKIP_LOGGING_PATHS = {"/health", "/", "/api/v1/docs"}
 REQUEST_ID_HEADER = "X-Request-ID"
 # A client-supplied ID is logged only if it cannot inject into the logs.
@@ -55,7 +59,7 @@ def register_middleware(app: FastAPI, config: Settings = settings) -> None:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=config.all_cors_origins,
-        allow_methods=["GET", "POST", "PATCH", "DELETE"],
+        allow_methods=CORS_METHODS,
         allow_headers=["Authorization", "Content-Type", REQUEST_ID_HEADER],
         expose_headers=[REQUEST_ID_HEADER],
     )
