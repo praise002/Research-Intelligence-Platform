@@ -1,4 +1,3 @@
-import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -8,6 +7,9 @@ from pwdlib.hashers.argon2 import Argon2Hasher
 from pwdlib.hashers.bcrypt import BcryptHasher
 
 from src.auth.config import auth_settings
+from src.custom_logging import get_logger
+
+log = get_logger(__name__)
 
 password_hash = PasswordHash(
     (
@@ -25,7 +27,11 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
     return password_hash.verify(plain_password, hashed_password)
 
 
-def create_access_token(user_data: dict, expires_delta: timedelta | None = None):
+def create_access_token(
+    user_data: dict,
+    expires_delta: timedelta | None = None,
+    token_type: str = "access",
+):
     if expires_delta:
         duration = expires_delta
     else:
@@ -35,7 +41,7 @@ def create_access_token(user_data: dict, expires_delta: timedelta | None = None)
     expiry = now + duration
 
     payload = {
-        "token_type": "access",
+        "token_type": token_type,
         "exp": expiry,
         "iat": now,
         "jti": str(uuid.uuid4()),
@@ -43,13 +49,17 @@ def create_access_token(user_data: dict, expires_delta: timedelta | None = None)
     }
 
     token = jwt.encode(
-        payload=payload, key=auth_settings.JWT_SECRET, algorithm=auth_settings.JWT_ALGORITHM
+        payload=payload,
+        key=auth_settings.JWT_SECRET,
+        algorithm=auth_settings.JWT_ALGORITHM,
     )
 
     return token
 
 
-def create_refresh_token(user_data: dict, expiry: timedelta | None = None):
+def create_refresh_token(
+    user_data: dict, expiry: timedelta | None = None, token_type: str = "refresh"
+):
     if expiry is None:
         expiry = timedelta(days=auth_settings.REFRESH_TOKEN_EXPIRY)
 
@@ -57,7 +67,7 @@ def create_refresh_token(user_data: dict, expiry: timedelta | None = None):
     jti = str(uuid.uuid4())
 
     payload = {
-        "token_type": "refresh",
+        "token_type": token_type,
         "exp": now + expiry,
         "iat": now,  # issued at in unix timestamp
         "jti": jti,
@@ -65,7 +75,9 @@ def create_refresh_token(user_data: dict, expiry: timedelta | None = None):
     }  # user_id, full_name
 
     token = jwt.encode(
-        payload=payload, key=auth_settings.JWT_SECRET, algorithm=auth_settings.JWT_ALGORITHM
+        payload=payload,
+        key=auth_settings.JWT_SECRET,
+        algorithm=auth_settings.JWT_ALGORITHM,
     )
 
     return token
@@ -74,9 +86,12 @@ def create_refresh_token(user_data: dict, expiry: timedelta | None = None):
 def decode_token(token: str) -> dict | None:
     try:
         token_data = jwt.decode(
-            jwt=token, key=auth_settings.JWT_SECRET, algorithms=[auth_settings.JWT_ALGORITHM]
+            jwt=token,
+            key=auth_settings.JWT_SECRET,
+            algorithms=[auth_settings.JWT_ALGORITHM],
         )
         return token_data
-    except jwt.PyJWTError as e:
-        logging.exception(e)
+    except jwt.PyJWTError as exc:
+        # Expected for expired or forged tokens: no stack trace.
+        log.warning("auth.token.rejected", reason=type(exc).__name__)
         return None

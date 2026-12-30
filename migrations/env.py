@@ -3,10 +3,10 @@ from logging.config import fileConfig
 
 from alembic import context
 from sqlalchemy.engine import Connection
-from sqlalchemy.ext.asyncio import create_async_engine
 from sqlmodel import SQLModel
 
 from src.config import settings
+from src.db.database import create_engine
 from src.db.models import *  # noqa: F401, F403 — import all models so Alembic detects schema changes
 
 # Alembic Config object — provides access to values in alembic.ini
@@ -46,7 +46,8 @@ def do_run_migrations(connection: Connection) -> None:
 async def run_async_migrations() -> None:
     """Run migrations using an async engine (required for asyncpg)."""
     assert settings.DATABASE_URL is not None, "DATABASE_URL must be set"
-    connectable = create_async_engine(settings.DATABASE_URL)
+    # Building an index or changing a large table may take long.
+    connectable = create_engine(settings.DATABASE_URL, limit_statements=False)
     async with connectable.connect() as connection:
         await connection.run_sync(do_run_migrations)
     await connectable.dispose()

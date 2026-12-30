@@ -1,191 +1,81 @@
-class ARCIPError(Exception):
-    """This is the base class for all ARCIP errors"""
+"""
+Every application error subclasses ARCIPError. `message` is shown to the
+client and `error_code` identifies the case. Handlers are registered in each
+domain's errors.py and mapped to a status there.
+"""
 
-    pass
+
+class ARCIPError(Exception):
+    message: str = "An error occurred"
+    error_code: str = "internal_error"
+
+    def __init__(self, message: str | None = None) -> None:
+        if message:
+            self.message = message
+        super().__init__(self.message)
 
 
 class UnprocessableEntity(ARCIPError):
-    """
-    Raised when the request is well-formed but contains semantic errors
-    that prevent processing.
+    """The request is well formed but cannot be processed."""
 
-    Examples:
-    - Competitor already exists for this user
-    - Feedback already submitted for this report
-    - Invalid schedule state transition
-
-    Use this for general 422 errors when more specific exceptions don't apply.
-    """
-
-    def __init__(
-        self,
-        message: str = "The request could not be processed due to validation errors",
-        err_code: str = "unprocessable_entity",
-    ):
-        self.message = message
-        self.err_code = err_code
-        super().__init__(self.message)
+    message = "The request could not be processed due to validation errors"
+    error_code = "unprocessable_entity"
 
 
 class InsufficientPermission(ARCIPError):
-    """
-    Raised when a resource does not belong to the current user,
-    or an admin-only endpoint is accessed by a non-admin.
-    """
+    """An admin-only action was attempted by someone else."""
 
-    def __init__(
-        self,
-        message: str = "You do not have sufficient permissions to perform this action",
-    ):
-        self.message = message
-        super().__init__(self.message)
+    message = "You do not have sufficient permissions to perform this action"
+    error_code = "insufficient_permission"
 
 
 class NotFound(ARCIPError):
-    """
-    Generic not found exception — used for competitor, report, alert,
-    and schedule lookups that fail or don't belong to the current user.
-    """
+    """Missing, or owned by another user: the two are never distinguished."""
 
-    def __init__(self, message: str = "Resource not found"):
-        self.message = message
-        super().__init__(self.message)
+    message = "Resource not found"
+    error_code = "not_found"
 
-
-# Auth errors — raised during Google OAuth verification or JWT decoding
-
-class AuthError(ARCIPError):
-    """
-    Raised when a request's JWT is missing, invalid, or expired.
-
-    Response: 401 to frontend with "Please log in again" message.
-    """
-    def __init__(self, message: str = "Authentication failed. Please log in again."):
-        self.message = message
-        super().__init__(message)
-
-
-# Rate limiting — on-demand research job limit
 
 class RateLimitExceeded(ARCIPError):
-    """
-    Raised when a user exceeds the on-demand research trigger limit
-    (10 jobs per user per day — enforced via Redis counter).
-    """
-    def __init__(
-        self,
-        message: str = "You've reached today's limit of 10 on-demand research jobs.",
-    ):
-        self.message = message
-        super().__init__(message)
+    message = "Too many requests. Please slow down."
+    error_code = "rate_limit_exceeded"
 
-
-# External service errors — raised when Tavily, Serper, Apify, or Resend fail
 
 class ServiceError(ARCIPError):
-    """
-    Raised when an external API call (Tavily, Serper, Apify, Resend)
-    fails after all retries.
+    """An external service (search, extraction, email, cache) failed."""
 
-    When a specific data source fails, the data_fetcher node continues
-    with whatever other sources it has rather than failing the whole job.
-    """
-    def __init__(self, message: str = "A backend service is unavailable"):
-        self.message = message
-        super().__init__(message)
+    message = "A backend service is unavailable"
+    error_code = "service_error"
 
-
-# Agent errors — raised when the LangGraph research pipeline fails
 
 class AgentError(ARCIPError):
-    """
-    Raised when both the primary synthesis model (Claude Sonnet) AND the
-    fallback model (DeepSeek V3) fail.
+    """Both the primary and fallback models failed, or returned unusable output."""
 
-    Response: 503 to frontend with "Research agent is currently unavailable" message.
-    """
-    def __init__(self, message: str = "Research agent is currently unavailable"):
-        self.message = message
-        super().__init__(message)
+    message = "Research agent is currently unavailable"
+    error_code = "agent_error"
 
-
-# Research job errors — raised when a Celery job fails after all retries
 
 class ResearchJobError(ARCIPError):
-    """
-    Raised when a Celery research job fails after all retries are exhausted.
-    The job's status is updated to "failed" in PostgreSQL before this is raised.
-    """
-    def __init__(self, message: str = "The research job failed. Please try again."):
-        self.message = message
-        super().__init__(message)
+    """A research job failed after all retries."""
 
+    message = "The research job failed. Please try again."
+    error_code = "research_job_error"
 
-# Guardrail errors — raised when scraped content or generated reports fail safety checks
 
 class GuardrailError(ARCIPError):
-    """
-    Base class for both input and output guardrail failures.
-    Handled internally inside the agent pipeline — not normally surfaced
-    as an HTTP error to the end user.
-    """
-    def __init__(self, message: str = "Content failed safety check"):
-        self.message = message
-        super().__init__(message)
+    """Input or output safety check failure, normally handled inside the pipeline."""
+
+    message = "Content failed safety check"
+    error_code = "guardrail_error"
 
 
 class PromptInjectionError(GuardrailError):
-    """
-    Raised when scraped competitor content contains instruction-like text
-    that could hijack the synthesis LLM — e.g. "Ignore previous instructions."
+    """Fetched content contains instruction-like text."""
 
-    Inherits from GuardrailError → also caught by `except GuardrailError`.
-    We strip the content and log the event rather than failing the job.
-    """
-    def __init__(self, message: str = "Potential prompt injection detected in scraped content"):
-        self.message = message
-        super().__init__(message)
+    message = "Potential prompt injection detected in scraped content"
 
 
 class OutputGuardrailError(GuardrailError):
-    """
-    Raised when a generated report fails an output check:
-    - Under 500 words
-    - Zero source citations
-    - Missing required sections (SWOT, trends, executive summary)
+    """A generated report failed an output check."""
 
-    Triggers a retry in the synthesiser node. After max retries, the report
-    is delivered with a visible confidence warning instead of being blocked.
-    """
-    def __init__(self, message: str = "Generated report did not pass quality checks"):
-        self.message = message
-        super().__init__(message)
-        
-class NotAuthenticated(ARCIPError):
-    """User is not authenticated"""
-    def __init__(self, message: str = "Not Authenticated"):
-            self.message = message
-            super().__init__(message)
-
-
-class InvalidToken(ARCIPError):
-    """User has provided an invalid or expired token"""
-
-    def __init__(self, message: str = "Invalid token or token expired"):
-        self.message = message
-        super().__init__(message)
-
-class AccessTokenRequired(ARCIPError):
-    """User has provided a refresh token when an access token is needed"""
-
-    def __init__(self, message: str = "Access token required"):
-        self.message = message
-        super().__init__(message)
-
-
-class RefreshTokenRequired(ARCIPError):
-    """User has provided an access token when a refresh token is needed"""
-
-    def __init__(self, message: str = "Refresh token required"):
-        self.message = message
-        super().__init__(message)
+    message = "Generated report did not pass quality checks"

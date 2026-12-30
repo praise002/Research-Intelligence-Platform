@@ -1,38 +1,46 @@
 """
-Redis client — does double duty as Celery's message broker AND the
-platform's caching layer.
+Redis connection and cache wrapper. Redis holds the caches, auth sessions and
+rate limits; `lifespan` creates one client and everything shares it.
 
-Three caching levels share this one client, distinguished only by TTL:
-  - semantic cache   → SEMANTIC_CACHE_TTL (24h) — query embedding + result
-  - news/social cache → NEWS_CACHE_TTL (24h)     — changes daily
-  - website cache     → WEBSITE_CACHE_TTL (7d)    — pricing pages rarely change overnight
-
-Cache key format everywhere: competitor_name + source_type + date
-(see src/utils/cache.py for the key builder).
+Cache key format: competitor_name + source_type + date (see src/utils/cache.py).
 """
 
 import json
 from typing import Any
 
-import redis.asyncio as redis
+from redis import asyncio as redis
+from redis.asyncio.retry import Retry
+from redis.backoff import ExponentialBackoff
+from redis.exceptions import ConnectionError, RedisError, TimeoutError
 
-from src.config import settings
 from src.custom_logging import get_logger
 from src.exceptions import ServiceError
 
 log = get_logger(__name__)
 
 
-class RedisClient:
-    """Async wrapper around redis.asyncio — get/set/delete/exists with TTL support."""
+def create_redis(url: str) -> redis.Redis:
+    """
+    Accepts redis:// and rediss:// (Upstash). A hosted Redis closes idle
+    connections, so each command checks health and reconnects.
+    """
+    return redis.from_url(
+        url,
+        encoding="utf-8",
+        decode_responses=True,
+        socket_connect_timeout=5,
+        socket_timeout=5,
+        health_check_interval=30,
+        retry=Retry(ExponentialBackoff(), 3),
+        retry_on_error=[ConnectionError, TimeoutError],
+    )
 
-    def __init__(self):
-        self.redis = redis.from_url(
-            settings.REDIS_URL,
-            decode_responses=True,
-            socket_connect_timeout=5,
-            socket_timeout=5,
-        )
+
+class RedisClient:
+    """get/set/delete/exists with JSON values and TTLs."""
+
+    def __init__(self, client: redis.Redis):
+        self.redis = client
 
     async def get(self, key: str) -> Any | None:
         """
@@ -45,8 +53,8 @@ class RedisClient:
             if raw is None:
                 return None
             return json.loads(raw)
-        except redis.RedisError as exc:
-            log.warning("redis.get.failed", key=key, error=str(exc))
+        except RedisError as exc:
+            log.error("redis.get.failed", key=key, error=str(exc))
             return None  # treat as cache miss, don't propagate — caching is an optimisation, not a dependency
 
     async def set(self, key: str, value: Any, ttl: int) -> bool:
@@ -63,8 +71,8 @@ class RedisClient:
         try:
             await self.redis.set(key, json.dumps(value), ex=ttl)
             return True
-        except redis.RedisError as exc:
-            log.warning("redis.set.failed", key=key, error=str(exc))
+        except RedisError as exc:
+            log.error("redis.set.failed", key=key, error=str(exc))
             return False  # caching failure should not block the pipeline
 
     async def delete(self, key: str) -> bool:
@@ -72,40 +80,47 @@ class RedisClient:
         try:
             await self.redis.delete(key)
             return True
-        except redis.RedisError as exc:
-            log.warning("redis.delete.failed", key=key, error=str(exc))
+        except RedisError as exc:
+            log.error("redis.delete.failed", key=key, error=str(exc))
             return False
 
     async def exists(self, key: str) -> bool:
         """Check if a key exists without fetching its value."""
         try:
             return bool(await self.redis.exists(key))
-        except redis.RedisError as exc:
-            log.warning("redis.exists.failed", key=key, error=str(exc))
+        except RedisError as exc:
+            log.error("redis.exists.failed", key=key, error=str(exc))
             return False
 
-    async def increment(self, key: str, ttl: int) -> int:
+    async def increment(self, key: str, ttl: int, amount: int = 1) -> int:
         """
-        Atomic increment with TTL — used for the on-demand research
-        rate limiter (10 jobs/user/day, Section 13). First call sets
-        the TTL; subsequent calls within the window just increment.
+        Atomically count `amount` more uses of `key`; a negative amount gives
+        them back. The first use starts a window of `ttl` seconds, which later
+        uses do not extend.
 
-        USAGE:
-            count = await redis_client.increment(f"rate_limit:{user_id}", ttl=86400)
-            if count > settings.ON_DEMAND_JOBS_PER_DAY:
-                raise RateLimitExceeded()
+        Unlike get and set, a failure is raised: a limit must not fail open.
         """
         try:
-            count = await self.redis.incr(key)  # type: ignore
-            if count == 1:
-                await self.redis.expire(key, ttl)
-            return count
-        except redis.RedisError as exc:
+            async with self.redis.pipeline(transaction=True) as pipe:
+                pipe.set(key, 0, ex=ttl, nx=True)
+                pipe.incrby(key, amount)
+                _, count = await pipe.execute()
+        except RedisError as exc:
             log.error("redis.increment.failed", key=key, error=str(exc))
-            # Unlike get/set, a rate-limit check failing open is a real risk —
-            # raise here so the caller decides whether to fail open or closed.
             raise ServiceError("Rate limit check unavailable") from exc
+        return count
 
-    async def close(self):
-        """Call during FastAPI/Celery shutdown to close the connection pool."""
-        await self.redis.aclose()
+    async def counter(self, key: str) -> tuple[int, int]:
+        """
+        A count and the seconds left of its window; (0, 0) when nothing is
+        counted. A failure is raised, as for `increment`.
+        """
+        try:
+            async with self.redis.pipeline(transaction=True) as pipe:
+                pipe.get(key)
+                pipe.ttl(key)
+                count, ttl = await pipe.execute()
+        except RedisError as exc:
+            log.error("redis.counter.failed", key=key, error=str(exc))
+            raise ServiceError("Usage is unavailable") from exc
+        return int(count or 0), max(ttl, 0)

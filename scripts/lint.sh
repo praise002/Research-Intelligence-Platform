@@ -2,6 +2,5 @@
 set -e
 set -x
 
-mypy src
-ruff check src
-ruff format src --check
+ruff check src tests scripts
+ruff format src tests scripts --check

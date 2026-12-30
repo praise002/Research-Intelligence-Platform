@@ -1,37 +1,55 @@
-import logging
-import os
 from contextlib import asynccontextmanager
 
-import asyncpg
-import jinja2
-import sentry_sdk
 from fastapi import FastAPI
+from fastapi.openapi.utils import get_openapi
 from fastapi.responses import RedirectResponse
 from fastapi.routing import APIRoute
 
-# from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates
-from redis import asyncio as aioredis
-from starlette_admin.contrib.sqla import Admin
-from tenacity import retry, stop_after_delay, wait_fixed
-
+from src.admin.auth_router import router as admin_auth_router
+from src.admin.router import router as admin_router
+from src.admin.users_router import router as admin_users_router
+from src.alerts.router import router as alerts_router
 from src.auth.redis import RedisService
 from src.auth.router import router as auth_router
 from src.competitors.router import router as competitors_router
 from src.config import settings
-from src.custom_logging import get_logger, setup_logging
-from src.db.database import async_engine, init_db
+from src.custom_logging import setup_logging
 from src.error_registry import register_all_error_handlers
-from src.limiter import limiter
+from src.jobs.router import router as jobs_router
 from src.middleware import register_middleware
+from src.monitoring import init_sentry
+from src.plans.router import router as plans_router
+from src.privacy.router import router as privacy_router
+from src.products.router import router as products_router
 from src.profile.router import router as profile_router
+from src.providers.redis_client import create_redis
+from src.reports.router import router as reports_router
+from src.research.router import router as research_router
+from src.schedule.router import router as schedule_router
+from src.schemas import ValidationErrorResponse
+from src.tracing import configure_tracing
 
-if settings.LANGCHAIN_TRACING_V2:
-    os.environ["LANGCHAIN_TRACING_V2"] = "true"
-    os.environ["LANGCHAIN_API_KEY"] = settings.LANGCHAIN_API_KEY
-    os.environ["LANGCHAIN_PROJECT"] = settings.LANGCHAIN_PROJECT
+VERSION = "v1"
+DESCRIPTION = """
+## Automated Research & Competitive Intelligence Platform API
+
+An intelligent platform for automating research and gathering competitive intelligence.
+"""
 
 setup_logging()
+
+configure_tracing()
+
+init_sentry()
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    redis_client = create_redis(settings.REDIS_URL)
+    app.state.redis_client = redis_client
+    app.state.redis = RedisService(redis_client)
+    yield
+    await redis_client.aclose()
 
 
 def custom_generate_unique_id(route: APIRoute) -> str:
@@ -39,184 +57,78 @@ def custom_generate_unique_id(route: APIRoute) -> str:
     return f"{tag}-{route.name}"
 
 
-if settings.SENTRY_DSN and settings.ENVIRONMENT != "local":
-    sentry_sdk.init(dsn=str(settings.SENTRY_DSN), enable_tracing=True)
-
-description = """
-## Automated Research & Competitive Intelligence Platform API
-
-An intelligent platform for automating research and gathering competitive intelligence.
-"""
-
-version = "v1"
-
-setup_logging()
-
-log = get_logger(__name__)
-
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    if settings.ENVIRONMENT != "test":  # ← skip in tests
-        # Startup: wait for DB
-        await wait_for_db()   # wait for postgres to accept connections
-        await init_db()       # create sql tables
-
-    redis_client = aioredis.from_url(
-        settings.REDIS_URL,
-        encoding="utf-8",
-        decode_responses=True,
-    )
-    app.state.redis = RedisService(redis_client)
-    yield  
-    await redis_client.aclose()
-
 app = FastAPI(
     title=settings.PROJECT_NAME,
-    description=description,
-    version=version,
+    description=DESCRIPTION,
+    version=VERSION,
     lifespan=lifespan,
     docs_url=f"{settings.API_V1_STR}/docs",
     redoc_url=f"{settings.API_V1_STR}/redoc",
-    generate_unique_id_function=custom_generate_unique_id,
     openapi_url=f"{settings.API_V1_STR}/openapi.json",
-    contact={
-        "name": "Reve admin",
-    },
+    generate_unique_id_function=custom_generate_unique_id,
+    contact={"name": "Reve admin"},
 )
 
 register_all_error_handlers(app)
-
 register_middleware(app)
 
-app.state.limiter = limiter
-
-env = jinja2.Environment(loader=jinja2.FileSystemLoader("templates"))
-templates = Jinja2Templates(env=env)
-
-# app.mount("/static", StaticFiles(directory="static"), name="static")
-
-# Create admin
-admin = Admin(async_engine, title="Reve Research AI")
-
-# Add view
-# admin.add_view(ModelView(User, icon="fas fa-user"))
-
-# Mount admin to your app
-admin.mount_to(app)
-
-app.include_router(auth_router, prefix=f"/api/{version}/auth", tags=["Auth"])
-app.include_router(profile_router, prefix=f"/api/{version}/profile", tags=["Profile"])
-app.include_router(competitors_router, prefix=f"/api/{version}/competitors", tags=["Competitors"])
-
-@retry(stop=stop_after_delay(30), wait=wait_fixed(1))
-async def wait_for_db():
-    """Wait for database to be ready"""
-    try:
-        db_url = str(settings.DATABASE_URL).replace("+asyncpg", "")
-        conn = await asyncpg.connect(db_url)
-        await conn.close()
-    except Exception as e:
-        logging.info(f"DB not ready: {e}")
-        raise
+app.include_router(auth_router, prefix=f"/api/{VERSION}/auth", tags=["Auth"])
+app.include_router(profile_router, prefix=f"/api/{VERSION}/profile", tags=["Profile"])
+app.include_router(privacy_router, prefix=f"/api/{VERSION}/profile", tags=["Profile"])
+app.include_router(plans_router, prefix=f"/api/{VERSION}/profile", tags=["Profile"])
+app.include_router(
+    products_router, prefix=f"/api/{VERSION}/products", tags=["Products"]
+)
+app.include_router(
+    competitors_router, prefix=f"/api/{VERSION}/competitors", tags=["Competitors"]
+)
+app.include_router(
+    research_router, prefix=f"/api/{VERSION}/research", tags=["Research"]
+)
+app.include_router(reports_router, prefix=f"/api/{VERSION}/reports", tags=["Reports"])
+app.include_router(alerts_router, prefix=f"/api/{VERSION}/alerts", tags=["Alerts"])
+app.include_router(jobs_router, prefix=f"/api/{VERSION}/jobs", tags=["Jobs"])
+app.include_router(
+    schedule_router, prefix=f"/api/{VERSION}/schedule", tags=["Schedule"]
+)
+app.include_router(
+    admin_auth_router, prefix=f"/api/{VERSION}/admin/auth", tags=["Admin auth"]
+)
+app.include_router(admin_router, prefix=f"/api/{VERSION}/admin", tags=["Admin"])
+app.include_router(admin_users_router, prefix=f"/api/{VERSION}/admin", tags=["Admin"])
 
 
-# Custom OpenAPI schema to override 422 validation error response
 def custom_openapi():
-    """
-    Customize the OpenAPI schema to show our custom validation error format
-    in Swagger docs instead of FastAPI's default format.
-    """
+    """Show our validation error body in the docs instead of FastAPI's default."""
     if app.openapi_schema:
         return app.openapi_schema
-
-    from fastapi.openapi.utils import get_openapi
-
-    # Generate the default OpenAPI schema
-    openapi_schema = get_openapi(
+    schema = get_openapi(
         title=app.title,
         version=app.version,
         description=app.description,
         routes=app.routes,
     )
-
-    # Define custom validation error schema
-    custom_validation_error = {
-        "type": "object",
-        "properties": {
-            "status": {
-                "type": "string",
-                "example": "error",
-                "description": "Status of the response",
-            },
-            "message": {
-                "type": "string",
-                "example": "Validation error",
-                "description": "Error message",
-            },
-            "errors": {
-                "type": "array",
-                "description": "List of validation errors",
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "field": {
-                            "type": "string",
-                            "example": "email",
-                            "description": "Field that failed validation",
-                        },
-                        "message": {
-                            "type": "string",
-                            "example": "value is not a valid email address",
-                            "description": "Validation error message",
-                        },
-                    },
-                    "required": ["field", "message"],
-                },
-            },
-        },
-        "required": ["status", "message", "errors"],
-    }
-
-    # Override the HTTPValidationError schema
-    if "components" not in openapi_schema:
-        openapi_schema["components"] = {}
-    if "schemas" not in openapi_schema["components"]:
-        openapi_schema["components"]["schemas"] = {}
-
-    openapi_schema["components"]["schemas"][
-        "HTTPValidationError"
-    ] = custom_validation_error
-
-    # Also remove the default ValidationError schema as it's no longer needed
-    openapi_schema["components"]["schemas"].pop("ValidationError", None)
-
-    # Cache the schema
-    app.openapi_schema = openapi_schema
-    return app.openapi_schema
+    schemas = schema.setdefault("components", {}).setdefault("schemas", {})
+    schemas["HTTPValidationError"] = ValidationErrorResponse.model_json_schema()
+    schemas.pop("ValidationError", None)
+    app.openapi_schema = schema
+    return schema
 
 
-# Override FastAPI's openapi method
 app.openapi = custom_openapi  # type: ignore
 
 
 @app.get("/", include_in_schema=False)
 async def root():
-    return RedirectResponse(url=f"/api/{version}/docs")
+    return RedirectResponse(url=f"/api/{VERSION}/docs")
 
 
 @app.get(
     "/health",
     tags=["Health"],
-    responses={
-        200: {
-            "description": "Service is healthy",
-            "content": {
-                "application/json": {
-                    "example": {"status": "ok"}
-                }
-            },
-        }
-    },
+    summary="Health check",
+    description="Returns ok while the application is running.",
+    responses={200: {"content": {"application/json": {"example": {"status": "ok"}}}}},
 )
 async def health_check():
-    return {"status": "ok"}        
+    return {"status": "ok"}

@@ -1,26 +1,29 @@
 import logging
 import sys
+
 import structlog
+
 from src.config import settings
+from src.monitoring import report_errors
 
 
 def setup_logging() -> None:
     # Shared processors — run for every log event regardless of output
     shared_processors = [
+        # Adds values bound for the current request, such as request_id
+        structlog.contextvars.merge_contextvars,
         # Adds the log level name ("info", "error") to every event
         structlog.stdlib.add_log_level,
-
         # Adds the logger name (module path) to every event
         structlog.stdlib.add_logger_name,
-
         # Adds ISO 8601 timestamp to every event
         # e.g. "2026-05-07T14:30:00.123456Z"
         structlog.processors.TimeStamper(fmt="iso"),
-
+        # Sends errors to Sentry, while the exception is still an object
+        report_errors,
         # If an exception was passed, format it as a string
         # so it appears in the JSON output rather than crashing the renderer
         structlog.processors.format_exc_info,
-
         # Converts all values to strings so the JSON renderer
         # does not choke on non-serializable types like UUIDs or datetimes
         structlog.processors.UnicodeDecoder(),
@@ -40,7 +43,8 @@ def setup_logging() -> None:
 
     # Configure structlog
     structlog.configure(
-        processors=shared_processors + [
+        processors=shared_processors
+        + [
             # This must come last — converts the processed event dict
             # to the final output string (JSON or console)
             renderer,
@@ -58,7 +62,7 @@ def setup_logging() -> None:
     log_level = getattr(logging, settings.LOG_LEVEL.upper(), logging.INFO)
 
     logging.basicConfig(
-        format="%(message)s",   # structlog handles formatting, not stdlib
+        format="%(message)s",  # structlog handles formatting, not stdlib
         stream=sys.stdout,
         level=log_level,
     )
@@ -82,6 +86,7 @@ def get_logger(name: str = __name__) -> structlog.stdlib.BoundLogger:
     line — makes it easy to trace which file produced which log.
     """
     return structlog.get_logger(name)
+
 
 """
 USAGE:

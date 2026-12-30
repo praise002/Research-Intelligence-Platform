@@ -14,8 +14,10 @@ TEMPLATE_DIR = BASE_DIR / "templates"
 
 
 class AuthConfig(BaseSettings):
-    ACCESS_TOKEN_EXPIRY: int = 60          # minutes → used as timedelta(minutes=N) → 60 min = 1 hour
-    REFRESH_TOKEN_EXPIRY: int = 7           # days → used as timedelta(days=N) → 7 days
+    ACCESS_TOKEN_EXPIRY: int = (
+        60  # minutes → used as timedelta(minutes=N) → 60 min = 1 hour
+    )
+    REFRESH_TOKEN_EXPIRY: int = 7  # days → used as timedelta(days=N) → 7 days
     JWT_SECRET: str
     JWT_ALGORITHM: str
     MAIL_USERNAME: str
@@ -32,11 +34,11 @@ class AuthConfig(BaseSettings):
     GOOGLE_CLIENT_ID: str
     GOOGLE_CLIENT_SECRET: str
     GOOGLE_REDIRECT_URI: str
-    
+
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
 
-auth_settings = AuthConfig() # type: ignore
+auth_settings = AuthConfig()  # type: ignore
 
 conf = ConnectionConfig(
     MAIL_USERNAME=auth_settings.MAIL_USERNAME,

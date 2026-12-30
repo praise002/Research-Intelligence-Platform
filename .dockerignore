@@ -44,3 +44,4 @@ note.txt
 
 # Tests (never in prod image)
 tests/
+rough/

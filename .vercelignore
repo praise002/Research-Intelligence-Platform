@@ -1,0 +1,10 @@
+venv/
+tests/
+rough/
+evals/
+docs/
+.agents/
+.claude/
+.github/
+main.ipynb
+.env*

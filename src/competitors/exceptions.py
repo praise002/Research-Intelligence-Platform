@@ -1,29 +1,46 @@
 from src.exceptions import ARCIPError
 
 
-# class CompetitorNotFound(NotFound):
-#     def __init__(self, message: str = "Competitor not found"):
-#         """Raised when a competitor doesn't exist, or exists but belongs to a different user"""
-#         self.message = message
-#         super().__init__(message)
-
-
 class CompetitorAlreadyExists(ARCIPError):
-    """Raised when the user already tracks a competitor with this exact name."""
-    def __init__(self, message: str = "You're already tracking a competitor with this name"):
-        self.message = message
-        super().__init__(message)
+    message = "You're already tracking a competitor with this name"
+    error_code = "competitor_already_exists"
+
+
+class CompetitorLimitReached(ARCIPError):
+    message = "Your plan does not allow more competitors"
+    error_code = "competitor_limit_reached"
 
 
 class SourceDiscoveryFailed(ARCIPError):
     """
-    Raised by service.save_discovered_sources() in the (rare) case where
-    every step of the discovery chain — robots.txt/sitemap, llms.txt,
-    AND the fixed fallback paths — produces zero usable URLs. Since
-    fallback paths are hardcoded and always return something, this
-    should only fire if discovered list itself was passed in empty due
-    to a bug upstream, not from a real competitor lookup.
+    The site did not answer, or no page of it exists. Raised inside the
+    discovery job, never to a client; the job tries again.
     """
-    def __init__(self, message: str = "Could not discover any pages for this competitor"):
-        self.message = message
-        super().__init__(message)
+
+    message = "Could not discover any pages for this competitor"
+    error_code = "source_discovery_failed"
+
+
+class DiscoveryInProgress(ARCIPError):
+    message = "The pages of this competitor are already being searched for"
+    error_code = "discovery_in_progress"
+
+
+class CompetitorNotReady(ARCIPError):
+    message = "The pages of this competitor are still being found: try again shortly"
+    error_code = "competitor_not_ready"
+
+
+class SiteForbidsDiscovery(ARCIPError):
+    """
+    robots.txt forbids every page discovery could save. Trying again cannot help,
+    so the job ends at once.
+    """
+
+    message = "The site's robots.txt does not allow its pages to be read"
+    error_code = "site_forbids_discovery"
+
+
+class UnsafeCompetitorUrl(ARCIPError):
+    message = "Please provide the address of a public website"
+    error_code = "unsafe_url"

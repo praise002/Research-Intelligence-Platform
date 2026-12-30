@@ -44,8 +44,32 @@ services:
         max-size: "10m"
         max-file: "3"
     
+  # Runs background jobs in development (production uses QStash). It does not
+  # reload on code changes: `docker compose restart worker`.
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile.dev
+    container_name: worker_reve_dev
+    command: celery -A src.tasks.celery_app worker --beat --schedule=/tmp/celerybeat-schedule --loglevel=info --concurrency=2
+    volumes:
+      - .:/code
+    env_file:
+      - .env
+    depends_on:
+      api:
+        condition: service_healthy  # the API applies the migrations
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   db:
-    image: postgres:17-alpine
+    image: pgvector/pgvector:pg17
     container_name: postgres_reve_dev
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
@@ -64,9 +88,9 @@ services:
 
   redis:
     image: redis:7-alpine
-    container_name: redis_dev
+    container_name: redis_reve_dev
     ports:
-      - "6380:6379"  # HOST_PORT:CONTAINER_PORT
+      - "6385:6379"  # HOST_PORT:CONTAINER_PORT
     volumes:
       - redis_data:/data
     healthcheck:
@@ -83,40 +107,6 @@ services:
       - "8090:8080"
     depends_on:
       db:
-        condition: service_healthy
-    restart: unless-stopped
-
-  celery:
-    build:
-      context: .
-      dockerfile: Dockerfile.dev
-    container_name: celery_worker_dev
-    command: celery -A src.celery_config:celery_app worker --loglevel=info
-    volumes:
-      - .:/code
-    env_file:
-      - .env
-    depends_on:
-      db:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    restart: unless-stopped
-
-  celery-beat:
-    build:
-      context: .
-      dockerfile: Dockerfile.dev
-    container_name: celery_beat_dev
-    command: celery -A src.celery_config:celery_app beat --loglevel=info
-    volumes:
-      - .:/code
-    env_file:
-      - .env
-    depends_on:
-      db:
-        condition: service_healthy
-      redis:
         condition: service_healthy
     restart: unless-stopped
 
