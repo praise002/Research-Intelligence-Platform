@@ -133,8 +133,8 @@ The subject is `New report: <competitor name>`. The body is the report, turned f
 HTML inside [report.mjml](../../templates/report.mjml). Warnings appear at the top because research
 writes them there. The internal quality score is not included.
 
-Production sends through Resend, with the report's ID as an idempotency key so that a repeat is not
-sent twice. Other environments send through the configured SMTP server.
+Every environment sends through the configured SMTP server. Resend is switched off (G-164), so a
+repeated send is not dropped.
 
 ### Search
 
@@ -227,7 +227,7 @@ The queue calls two more routes, which users cannot:
 
 | Service | Used for | Settings |
 |---|---|---|
-| Resend | Email in production | `RESEND_API_KEY`, `RESEND_FROM_EMAIL` |
+| An SMTP server | Email | `MAIL_*` |
 | An SMTP server | Email elsewhere | `MAIL_SERVER`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` |
 | QStash | Queues delivery in production | See [03 Research](03-research.md) |
 

@@ -18,7 +18,7 @@ review of the code, is in [plans/](plans/README.md).
 | Social and opinion data | Review sites and Reddit found through search, Hacker News, Bluesky. No Apify, no X |
 | LLMs | OpenAI and Gemini directly |
 | Agent | LangGraph |
-| Email | Resend |
+| Email | SMTP (Resend once a sending domain is verified) |
 | Evals and tracing | LangSmith, with openevals |
 | Errors and metrics | Sentry and LangSmith (D44) |
 

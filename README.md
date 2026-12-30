@@ -75,9 +75,7 @@ bash scripts/lint.sh
    domain to `ALLOWED_HOSTS`.
 3. Create a QStash token and set `QSTASH_TOKEN`, both signing keys and `JOBS_BASE_URL` (the app's
    public address). Production runs jobs only through QStash.
-4. Apply migrations: `DATABASE_URL=... sh scripts/migrate.sh`, or add `DATABASE_URL` as a GitHub
-   Actions secret so CI does it on pushes to `main`.
+4. Apply migrations: `DATABASE_URL=... sh scripts/migrate.sh`. CI and Vercel do not run them.
 5. Deploy, then check `/health`.
 
-CI and Vercel's automatic deployment run independently: apply a migration before merging code that
-needs it.
+Apply a migration before merging code that needs it.

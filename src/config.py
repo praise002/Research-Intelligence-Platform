@@ -142,8 +142,9 @@ class Settings(BaseSettings):
     COMMUNITY_TIMEOUT: int = 15
 
     # ── Email
-    RESEND_API_KEY: str
-    RESEND_FROM_EMAIL: str
+    # Sent over SMTP (MAIL_* in src/auth/config.py). Resend is switched off.
+    # RESEND_API_KEY: str
+    # RESEND_FROM_EMAIL: str
 
     # ── Retries: attempts include the first call; waits are seconds
     LLM_RETRY_COUNT: int = 3

@@ -326,3 +326,4 @@ Detail and proposed fixes are in [the feature plans](plans/README.md).
 | G-161 | Alert emails cannot be resent and show no status | A given-up alert is only in the log |
 | G-162 | Every resend ask counts towards `RESEND_REQUESTS_PER_HOUR` (5), including refused ones | A user clicking a pending report's resend repeatedly can reach 429 |
 | G-163 | The resend was tested only with a stand-in mail server and queue; no real resend has been sent | Behaviour with Resend and QStash is unconfirmed (as G-12) |
+| G-164 | Production sends over SMTP; Resend is commented out until there is a verified domain (2026-12-30). SMTP has no idempotency key, and real SMTP from Vercel is untried | A retried job can send an email twice; a mailbox's daily send limit applies |

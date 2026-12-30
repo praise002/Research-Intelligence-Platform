@@ -259,7 +259,7 @@ Failures have this one, and validation failures add an `errors` object naming ea
 | Service | Used for | Settings |
 |---|---|---|
 | Google | Sign-in | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URI` |
-| Resend | Email in production | `RESEND_API_KEY`, `RESEND_FROM_EMAIL` |
+| An SMTP server | Email | `MAIL_*` |
 | An SMTP server | Email elsewhere | `MAIL_SERVER`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM` |
 
 ## Edge cases

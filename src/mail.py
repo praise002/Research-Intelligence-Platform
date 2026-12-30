@@ -1,17 +1,17 @@
 """
-Transactional email: Resend in production, SMTP locally.
+Transactional email, sent over SMTP.
 
 Account emails are best effort: a template, configuration or provider failure is
 logged and never fails the request that triggered it. Report and alert emails
 raise ServiceError instead, so their delivery can be tried again.
 """
 
-import asyncio
 import uuid
 from datetime import date
 
 import jinja2
-import resend
+
+# import resend
 from fastapi import BackgroundTasks
 from fastapi_mail import FastMail, MessageSchema, MessageType
 from markdown_it import MarkdownIt
@@ -29,7 +29,7 @@ templates_env = jinja2.Environment(
     loader=jinja2.FileSystemLoader(TEMPLATE_DIR), autoescape=True
 )
 
-resend.api_key = settings.RESEND_API_KEY
+# resend.api_key = settings.RESEND_API_KEY
 
 EMAIL_TEMPLATES = {
     "welcome": ("welcome_message.mjml", "Account Verified"),
@@ -54,27 +54,29 @@ def render_mjml_template(template_name: str, context: dict) -> str:
 async def _send(
     subject: str, email_to: str, html: str, idempotency_key: str | None = None
 ) -> None:
-    """Hand one email to the provider. Whatever it raises reaches the caller."""
-    if settings.ENVIRONMENT == "production":
-        # Resend sends a repeated key only once.
-        await asyncio.to_thread(
-            resend.Emails.send,
-            {
-                "from": settings.RESEND_FROM_EMAIL,
-                "to": email_to,
-                "subject": subject,
-                "html": html,
-            },
-            {"idempotency_key": idempotency_key} if idempotency_key else None,
-        )
-    else:
-        message = MessageSchema(
-            subject=subject,
-            recipients=[email_to],  # type: ignore
-            body=html,
-            subtype=MessageType.html,
-        )
-        await FastMail(conf).send_message(message)
+    """Hand one email to the SMTP server. Whatever it raises reaches the caller."""
+    # Resend is switched off until there is a verified sending domain. With it,
+    # production sent through Resend, which sends a repeated key only once:
+    #
+    # if settings.ENVIRONMENT == "production":
+    #     await asyncio.to_thread(
+    #         resend.Emails.send,
+    #         {
+    #             "from": settings.RESEND_FROM_EMAIL,
+    #             "to": email_to,
+    #             "subject": subject,
+    #             "html": html,
+    #         },
+    #         {"idempotency_key": idempotency_key} if idempotency_key else None,
+    #     )
+    #     return
+    message = MessageSchema(
+        subject=subject,
+        recipients=[email_to],  # type: ignore
+        body=html,
+        subtype=MessageType.html,
+    )
+    await FastMail(conf).send_message(message)
 
 
 async def _deliver(subject: str, email_to: str, html: str) -> None:

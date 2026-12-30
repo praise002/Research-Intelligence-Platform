@@ -12,7 +12,6 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 import pytest
-import resend
 from httpx import AsyncClient
 
 from src.config import settings
@@ -287,20 +286,12 @@ async def test_deliver_deleted_report_sends_nothing(deliver, outbox):
     assert outbox.messages == []
 
 
-async def test_deliver_in_production_uses_resend_with_an_idempotency_key(
-    report, deliver, monkeypatch
-):
-    sent: list[tuple[dict, dict]] = []
+async def test_deliver_in_production_uses_smtp(report, deliver, outbox, monkeypatch):
     monkeypatch.setattr(settings, "ENVIRONMENT", "production")
-    monkeypatch.setattr(
-        resend.Emails, "send", lambda params, options: sent.append((params, options))
-    )
 
     await deliver(report.uuid)
 
-    [(params, options)] = sent
-    assert params["to"] == "ada@example.com"
-    assert options == {"idempotency_key": f"report-{report.uuid}"}
+    assert len(outbox.messages) == 1
 
 
 async def test_report_delivery_endpoint_needs_a_signature(app, client: AsyncClient):
